@@ -1,0 +1,13 @@
+{
+  "name": "repo-security-checkup",
+  "version": "0.1.0",
+  "description": "A security checkup for your own repository that you can repeat: known-vulnerable dependencies and risky GitHub Actions, compared with the last checkup, with everything it could not check listed.",
+  "license": "MIT OR Apache-2.0",
+  "author": {
+    "name": "Iori Yoshida",
+    "url": "https://github.com/yottayoshida"
+  },
+  "homepage": "https://github.com/yottayoshida/repo-security-checkup",
+  "repository": "https://github.com/yottayoshida/repo-security-checkup",
+  "keywords": ["security", "audit", "dependencies", "github-actions", "supply-chain", "maintainers"]
+}

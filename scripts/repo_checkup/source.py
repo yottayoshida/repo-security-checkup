@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import os
+import re
+import unicodedata
+from collections import Counter
+from pathlib import Path
+
+from . import tools
+from .model import SOURCE, SetupError, Unit, plain
+
+FILE_MODES = ("100644", "100755")
+SYMLINK = "120000"
+SUBMODULE = "160000"
+
+
+class Source:
+    # Never read the working tree: a branch or an unsaved edit would then decide
+    # what is still open on the default branch.
+
+    def __init__(self, repo_path):
+        if not tools.find("git"):
+            raise SetupError("git is not installed.")
+        self.root = self._git_path(repo_path, "--show-toplevel", "This is not a git repository with a working tree.")
+        self.common_dir = self._git_path(self.root, "--git-common-dir", "git could not find this repository's data.")
+        self.repository = self._repository_name()
+        self.branch, remote_commit = self._default_branch()
+        ref = f"refs/remotes/origin/{self.branch}"
+        found = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        if found.code != 0:
+            raise SetupError(f"This clone has no copy of `{plain(self.branch)}` from origin. Run `git fetch origin`, then check again.")
+        self.commit = found.stdout.decode().strip()
+        self.date = self._git("show", "-s", "--format=%cs", self.commit).stdout.decode().strip()
+        self.entries = self._list_files()
+        self._names_on_disk = Counter(map(_name_on_disk, self.entries))
+        self.units = [self._freshness(remote_commit)]
+
+    def _git(self, *args, **options):
+        return tools.git(["-C", str(self.root), *args], **options)
+
+    def _git_path(self, start, flag, message):
+        done = tools.git(["-C", str(Path(start).resolve()), "rev-parse", "--path-format=absolute", flag])
+        if done.code != 0 or not done.stdout.strip():
+            raise SetupError(message)
+        return Path(os.fsdecode(done.stdout.rstrip(b"\n"))).resolve()
+
+    def _repository_name(self):
+        done = self._git("remote", "get-url", "origin")
+        if done.code != 0:
+            raise SetupError("This repository has no remote named origin, so there is no default branch to check.")
+        url = done.stdout.decode("utf-8", "replace").strip()
+        # Never keep the whole URL: it can carry a user name and a token.
+        parts = re.findall(r"[^/:@]+", re.sub(r"\.git/?$", "", re.split(r"[?#]", url)[0]))
+        return plain("/".join(parts[-2:]))
+
+    def _default_branch(self):
+        done = self._git("ls-remote", "--symref", "origin", "HEAD", timeout=30)
+        text = done.stdout.decode("utf-8", "replace") if done.code == 0 else ""
+        branch = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", text, re.M)
+        commit = re.search(r"^([0-9a-f]{40,64})\tHEAD$", text, re.M)
+        if branch and commit:
+            return branch.group(1), commit.group(1)
+        done = self._git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+        name = done.stdout.decode("utf-8", "replace").strip()
+        prefix = "refs/remotes/origin/"
+        if done.code != 0 or not name.startswith(prefix):
+            raise SetupError("The remote did not answer and this clone does not record its default branch. Check the connection, then try again.")
+        return name[len(prefix):], None
+
+    def _freshness(self, remote_commit):
+        unit = Unit(SOURCE, SOURCE, f"latest commit on {plain(self.branch)}")
+        if remote_commit is None:
+            return unit.not_checked("the remote did not answer, so newer commits may exist")
+        if remote_commit != self.commit:
+            return unit.not_checked("the remote has other commits; run `git fetch origin` and check again")
+        return unit
+
+    def _list_files(self):
+        done = self._git("ls-tree", "-r", "-z", "--full-tree", self.commit)
+        if done.code != 0:
+            raise SetupError("git could not list the files of the default branch.")
+        entries = {}
+        for record in done.stdout.split(b"\0"):
+            if record:
+                meta, path = record.split(b"\t", 1)
+                mode, _, oid = meta.decode().split()
+                entries[os.fsdecode(path)] = (mode, oid)
+        # Never rely on git for this: it refuses to check out such a name, but a commit can hold it.
+        if any({"", ".", ".."} & set(path.split("/")) for path in entries):
+            raise SetupError("The default branch holds a file whose name points outside the repository.")
+        return entries
+
+    def obstacle(self, path):
+        mode, _ = self.entries[path]
+        if mode == SUBMODULE:
+            return "a submodule; check it in its own repository"
+        if mode == SYMLINK:
+            return "a symbolic link"
+        if mode not in FILE_MODES:
+            return "not a regular file"
+        if any("\ud800" <= character <= "\udfff" for character in path):
+            return "its name is not valid UTF-8"
+        if self._names_on_disk[_name_on_disk(path)] > 1:
+            return "its name differs from that of another file only in upper and lower case, or in how accents are written"
+        return None
+
+    def is_submodule(self, path):
+        return self.entries[path][0] == SUBMODULE
+
+    def files(self):
+        return [path for path in self.entries if not self.obstacle(path)]
+
+    def read(self, paths):
+        paths = list(paths)
+        wanted = "".join(self.entries[path][1] + "\n" for path in paths).encode()
+        done = self._git("cat-file", "--batch", stdin=wanted)
+        contents, position = {}, 0
+        for path in paths:
+            end = done.stdout.find(b"\n", position)
+            header = done.stdout[position:end].split()
+            if done.code != 0 or end < 0 or len(header) != 3 or header[1] != b"blob":
+                raise SetupError("git could not read a file of the default branch. The clone may be incomplete.")
+            size = int(header[2])
+            contents[path] = done.stdout[end + 1 : end + 1 + size]
+            position = end + 1 + size + 1
+        return contents
+
+    def export(self, paths, folder):
+        for path, data in self.read(paths).items():
+            target = Path(folder, path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # Never overwrite: one file would then hide the content of another.
+            with open(target, "xb") as file:
+                file.write(data)
+
+
+def _name_on_disk(path):
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", path).casefold())
