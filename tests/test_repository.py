@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import random
+import stat
+import string
+import sys
+import unittest
+from unittest import mock
+
+from helpers import CHECKUP, FIXED_CRATE, NPM_MANIFEST, RISKY_WORKFLOW, VULNERABLE_CRATE, CheckupTest, npm_lock
+
+sys.path.insert(0, str(CHECKUP.parent))
+
+import checkup  # noqa: E402
+
+
+class AnInternalError(unittest.TestCase):
+    def test_does_not_print_what_was_being_read(self):
+        errors = io.StringIO()
+        broken = mock.patch.object(checkup, "checkup", side_effect=ValueError("a secret"))
+        with broken, mock.patch.object(sys, "argv", ["checkup"]), contextlib.redirect_stderr(errors):
+            self.assertEqual(checkup.main(), 3)
+        self.assertIn("No checkup was made: internal error (ValueError at ", errors.getvalue())
+        self.assertNotIn("a secret", errors.getvalue())
+
+
+class WhatIsLookedAt(CheckupTest):
+    def test_is_the_default_branch_whatever_is_checked_out_or_unsaved(self):
+        self.publish({"Cargo.lock": VULNERABLE_CRATE})
+        self.check()
+        self.git("switch", "-q", "-c", "fix")
+        self.write({"Cargo.lock": FIXED_CRATE})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "fix")
+        self.write({"Cargo.lock": ""})
+        self.assertIn("time 0.1.42", self.check().section("Still open"))
+
+    def test_is_reported_as_old_when_the_remote_has_moved_on(self):
+        self.publish({"README.md": "x"})
+        old = self.git("rev-parse", "origin/main")
+        self.publish({"README.md": "y"})
+        self.git("update-ref", "refs/remotes/origin/main", old)
+        report = self.check()
+        self.assertIn("the remote has other commits", report.section("Not checked"))
+        self.assertEqual(report.verdict, "Incomplete")
+
+    def test_is_reported_as_possibly_old_when_the_remote_does_not_answer(self):
+        self.publish({"README.md": "x"})
+        self.git("remote", "set-head", "origin", "main")
+        self.git("remote", "set-url", "origin", str(self.box / "nowhere" / "project.git"))
+        report = self.check()
+        self.assertIn("the remote did not answer", report.section("Not checked"))
+        self.assertEqual(report.verdict, "Incomplete")
+
+
+class ARepositoryWithNothingToCheck(CheckupTest):
+    def test_is_not_called_clear(self):
+        self.publish({"README.md": "x", "package.json": '{"name": "x"}'})
+        report = self.check()
+        self.assertEqual(report.verdict, "Nothing to check")
+        self.assertIn("Dependencies: nothing to check", report.section("Checked"))
+
+
+class NoCheckupIsMade(CheckupTest):
+    def test_without_a_default_branch_to_look_at(self):
+        self.publish({"README.md": "x"})
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertIn("git fetch origin", self.check(code=2).errors)
+        self.git("remote", "remove", "origin")
+        self.assertIn("no remote named origin", self.check(code=2).errors)
+
+    def test_outside_a_repository(self):
+        self.assertIn("not a git repository", self.check(repo=self.box, code=2).errors)
+
+    def test_when_the_last_result_is_damaged(self):
+        self.publish({"Cargo.lock": VULNERABLE_CRATE})
+        self.check()
+        path = self.repo / ".git" / "repo-security-checkup" / "last.json"
+        for damaged in ("{", '{"format": 99, "findings": []}'):
+            path.write_text(damaged, "utf-8")
+            report = self.check(code=2)
+            self.assertIn("could not be read", report.errors)
+            self.assertEqual(report.saved, damaged)
+
+
+class TheSavedResult(CheckupTest):
+    def test_is_private_never_committed_and_shared_between_worktrees(self):
+        self.publish({"Cargo.lock": VULNERABLE_CRATE})
+        self.check()
+        folder = self.repo / ".git" / "repo-security-checkup"
+        self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        self.assertEqual([stat.S_IMODE(p.stat().st_mode) for p in folder.iterdir()], [0o600])
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.git("worktree", "add", "-q", str(self.box / "other"), "-b", "other")
+        self.assertIn("time 0.1.42", self.check(repo=self.box / "other").section("Still open"))
+
+
+class SecretsInTheRepository(CheckupTest):
+    def test_never_reach_the_report_or_the_saved_result(self):
+        secret = "ghp_" + "".join(random.choice(string.ascii_letters + string.digits) for _ in range(36))
+        lock = json.loads(npm_lock())
+        lock["packages"]["node_modules/lp"] = {"version": "1.0.0", "resolved": f"git+https://user:{secret}@github.com/x/lp.git#abc"}
+        workflow = RISKY_WORKFLOW.replace("run: echo hello", f"run: curl -u {secret} ${{{{ github.event.pull_request.title }}}}")
+        self.publish({
+            "package.json": NPM_MANIFEST, "package-lock.json": json.dumps(lock),
+            "requirements.txt": f"git+https://{secret}@github.com/x/y\nrequests==2.19.0\n",
+            ".github/workflows/ci.yml": workflow, ".github/workflows/broken.yml": f"on: push\njobs: [ {secret}\n",
+        })
+        self.git("remote", "set-head", "origin", "main")
+        self.git("remote", "set-url", "origin", f"https://user:{secret}@127.0.0.1:9/owner/project.git?private_token={secret}")
+        report = self.check()
+        self.assertIn("template-injection", report.text)
+        self.assertIn("owner/project", report.text)
+        for text in (report.text, report.errors, report.saved):
+            self.assertNotIn(secret, text)
+
+
+class ToolsAreStarted(CheckupTest):
+    def test_outside_the_repository_and_without_unrelated_variables(self):
+        note = self.box / "seen.txt"
+        spy = f'#!/bin/sh\npwd >> "{note}"\nls -A >> "{note}"\nenv >> "{note}"\nexit 1\n'
+        self.publish({"Cargo.lock": VULNERABLE_CRATE, ".github/workflows/ci.yml": RISKY_WORKFLOW})
+        self.check(PATH=self.toolbox(osv_scanner=spy, zizmor=spy), GH_TOKEN="", GITHUB_TOKEN="", AWS_SECRET_ACCESS_KEY="hidden-value", RUSTC_WRAPPER="x")
+        seen = note.read_text("utf-8")
+        self.assertIn("repo-checkup-cwd-", seen)
+        self.assertNotIn(str(self.repo), seen)
+        self.assertNotIn("hidden-value", seen)
+        self.assertNotIn("RUSTC_WRAPPER", seen)
+
+
+if __name__ == "__main__":
+    unittest.main()

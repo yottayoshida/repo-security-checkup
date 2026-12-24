@@ -1,5 +1,70 @@
 # repo-security-checkup
 
-A Claude Code plugin for maintainers who want to check the security of their own repository on a regular basis.
+A Claude Code plugin for maintainers. It checks the security of your own repository and compares the result with your last checkup: what is new, what is still open, what is no longer found, and what it could not check.
 
-Not usable yet: the first version is being built.
+> **Clear means checked in this run.** A lockfile, manifest or workflow that the plugin recognises but could not look at is listed as not checked, with the reason. A problem found earlier stays open until a run looks at its file again, or at the file it moved to, and does not find it.
+
+Security tools often report "no problems" when they skipped a file, could not parse it, or were told to ignore it. This plugin keeps those cases apart.
+
+## Demo
+
+The second checkup of a small sample repository. Since the first one, `idna` was updated, `docs/requirements.txt` was added, and `label.yml` was broken by a typo:
+
+```text
+# Security checkup: example/shop
+
+**Incomplete** · 1 open (0 new, 1 not rechecked, 0 file gone) · 2 not checked · 0 suppressed (0 new)
+
+Looked at `main` at `e7b49eb` (2026-12-24). Compared with the checkup of 2026-12-24, which looked at `b157e21`.
+
+## Not rechecked
+
+Found in an earlier checkup, not always the last one. This run could not confirm that they are fixed, so they stay open.
+
+- **high** `dangerous-triggers` in `.github/workflows/label.yml:2`: use of fundamentally insecure workflow trigger, open since 2026-12-24 <https://docs.zizmor.sh/audits/#dangerous-triggers>
+
+## No longer found
+
+- **high** `idna 3.6` in `requirements.txt`: GHSA-jjg7-2v4v-x38h (fixed in 3.7), GHSA-65pc-fj4g-8rjx (fixed in 3.15) <https://osv.dev/GHSA-jjg7-2v4v-x38h>
+
+## Not checked
+
+- `docs/requirements.txt`: 1 line(s) do not pin an exact version
+- `.github/workflows/label.yml`: zizmor could not read this file
+```
+
+## Quick start
+
+You need Python 3.9 or later, git, and two tools. A missing tool is reported, never installed behind your back.
+
+```bash
+brew install osv-scanner zizmor
+gh auth login   # lets zizmor use its rules that ask GitHub
+```
+
+In Claude Code:
+
+```text
+/plugin marketplace add yottayoshida/repo-security-checkup
+/plugin install repo-security-checkup@repo-security-checkup
+```
+
+Then type `/repo-security-checkup` in your repository, or ask for a security checkup. Run it again later to see what changed. Without Claude, run `python3 -I scripts/checkup.py --repo <path>`.
+
+## What it does
+
+- **Checks dependencies and GitHub Actions** on your default branch: lockfiles with [osv-scanner](https://google.github.io/osv-scanner/), workflows with [zizmor](https://docs.zizmor.sh).
+- **Tells "fixed" from "not looked at".** It plants a known problem in every run to see that the tools really work, and lists each file they could not read and each problem your settings hide.
+- **Compares on your computer.** osv-scanner downloads the vulnerability lists instead of sending your package names, and results are saved in `.git`. Claude reads the report ([what leaves your computer](docs/data.md)).
+
+It does not look for vulnerabilities in your own code. Anthropic's [Claude Security plugin](https://code.claude.com/docs/en/claude-security) does that, and the two work well together.
+
+## Docs
+
+- [Reading the report](docs/report.md): the results, the sections, and how to live with a problem
+- [What is checked, and what is not](docs/coverage.md): the files it recognises, and its limits
+- [What leaves your computer, and what is saved](docs/data.md)
+
+## License
+
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice.

@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections import namedtuple
+
+COMMON_ENV = (
+    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT",
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "all_proxy", "no_proxy",
+    "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY",
+)
+GIT_ENV = ("SSH_AUTH_SOCK", "GIT_SSH", "GIT_SSH_COMMAND")
+GH_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR")
+
+Result = namedtuple("Result", "code stdout stderr")
+DID_NOT_RUN = Result(None, b"", "")
+
+
+def find(name):
+    path = shutil.which(name)
+    return path if path and os.path.isabs(path) else None
+
+
+def run(name, args, *, timeout, pass_env=(), extra_env=None, stdin=None):
+    path = find(name)
+    if not path:
+        return DID_NOT_RUN
+    env = {key: os.environ[key] for key in COMMON_ENV + tuple(pass_env) if key in os.environ}
+    env.update(extra_env or {})
+    # Never start a tool from inside the repository: npm, cargo, rustup and others
+    # read settings from the working directory, and some of those settings run code.
+    with tempfile.TemporaryDirectory(prefix="repo-checkup-cwd-") as empty:
+        try:
+            done = subprocess.run([path, *args], cwd=empty, env=env, input=stdin, capture_output=True, timeout=timeout)
+        except (subprocess.TimeoutExpired, OSError):
+            return DID_NOT_RUN
+    return Result(done.returncode, done.stdout, done.stderr.decode("utf-8", "replace"))
+
+
+def git(args, *, timeout=60, stdin=None):
+    # Never use a bare repository that is committed inside a repository: its settings can name a program to run.
+    args = ["-c", "safe.bareRepository=explicit", *args]
+    return run("git", args, timeout=timeout, pass_env=GIT_ENV, extra_env={"GIT_TERMINAL_PROMPT": "0"}, stdin=stdin)
+
+
+def github_token():
+    for key in ("GH_TOKEN", "GITHUB_TOKEN"):
+        if os.environ.get(key):
+            return os.environ[key]
+    done = run("gh", ["auth", "token", "--hostname", "github.com"], timeout=20, pass_env=GH_ENV)
+    return done.stdout.decode("utf-8", "replace").strip() or None if done.code == 0 else None
+
+
+def version(name):
+    found = re.search(r"\d+\.\d+(\.\d+)?", run(name, ["--version"], timeout=20).stdout.decode("utf-8", "replace"))
+    return found.group(0) if found else None
