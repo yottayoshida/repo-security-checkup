@@ -21,7 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Not ubuntu-latest: Ubuntu 26.04 has no Python 3.9 to install.
+          - os: ubuntu-24.04
             python: "3.9"
             osv_file: osv-scanner_linux_amd64
             osv_sha256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
