@@ -45,7 +45,7 @@ The five oldest are named and the rest are counted. A `?` in a name stands for a
 - **git does not answer within 3 seconds:** a submodule, or a clone that keeps its data in another folder, can be left out this time.
 - **Claude does not see the reminder.** Name the folder when you ask for the checkup.
 
-The reminder was tried only in the terminal on macOS. Other apps may not show it.
+The reminder is shown in the terminal. Other apps may not show it.
 
 ## When you removed a file on purpose
 

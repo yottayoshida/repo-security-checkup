@@ -1,27 +1,25 @@
 # repo-security-checkup
 
-A Claude Code plugin for maintainers: a regular security checkup for your own repository. It compares the result with your last checkup, says what is new, what is still open, what is no longer found, and what it could not check, and reminds you when the next one is due.
+A Claude Code plugin that checks your own repository for security problems, and tells you what changed since the last checkup.
 
-> **Clear means checked in this run.** A lockfile, manifest, workflow, commit, GitHub setting or published package that the plugin recognises but could not look at is listed as not checked, with the reason. A problem found earlier stays open until a run looks at its file, commit, setting or package again, or at the file it moved to, and does not find it.
-
-Security tools often report "no problems" when they skipped a file, could not parse it, or were told to ignore it. This plugin keeps those cases apart.
+A repository can become unsafe without a new commit, when someone finds a vulnerability in a package you already use. Other problems are easy to miss: a key in an old commit, a private file in a published package, or a GitHub setting such as secret scanning that is off. One command looks for all of these. It also lists what it could not check, and why. You start each checkup yourself, and after 30 days you get a reminder.
 
 ## Demo
 
-The second checkup of a small sample repository. Since the first one, `idna` was updated, `docs/requirements.txt` was added, and `label.yml` was broken by a typo:
+The second checkup of a small sample repository, shortened. It found a Slack token in `notify.py`, and the vulnerable `idna` is gone:
 
 ```text
 # Security checkup: example/shop
 
-**Incomplete** · 1 open (0 new, 1 not rechecked, 0 file gone) · 2 not checked · 0 suppressed (0 new)
+**Act now** · 2 open (1 new, 0 not rechecked, 0 file gone) · 1 not checked · 0 suppressed (0 new)
 
-Looked at `main` at `e7b49eb` (2026-12-24). Compared with the checkup of 2026-12-24, which looked at `b157e21`.
+## New
 
-## Not rechecked
+- **high** `slack-bot-token`: `a610e42c4d45976c782d45b87540e454fd8111a8:notify.py:slack-bot-token:1`
 
-Found in an earlier checkup, not always the last one. This run could not confirm that they are fixed, so they stay open.
+## Still open
 
-- **high** `dangerous-triggers` in `.github/workflows/label.yml:2`: use of fundamentally insecure workflow trigger, open since 2026-12-24 <https://docs.zizmor.sh/audits/#dangerous-triggers>
+- **high** `dangerous-triggers` in `.github/workflows/label.yml:1`: use of fundamentally insecure workflow trigger, open since 2026-12-25 <https://docs.zizmor.sh/audits/#dangerous-triggers>
 
 ## No longer found
 
@@ -30,43 +28,54 @@ Found in an earlier checkup, not always the last one. This run could not confirm
 ## Not checked
 
 - `docs/requirements.txt`: 1 line(s) do not pin an exact version
-- `.github/workflows/label.yml`: zizmor could not read this file
 ```
+
+The full report also lists what was checked, and what the plugin never checks. Claude explains it in your language, starts with what to do first, and helps you fix what you pick ([what the words mean](docs/report.md)).
 
 ## Quick start
 
-You need macOS or Linux, Claude Code 2.1.269 or later, Python 3.9 or later, git 2.36 or later, curl, and four tools. A missing tool is reported, never installed behind your back.
+On macOS or Linux, install the tools that do the scanning, and sign in so that the checkup can read your settings on GitHub:
 
 ```bash
 brew install osv-scanner zizmor gitleaks gh
-gh auth login   # lets the checkup read your settings on GitHub, and zizmor use its rules that ask GitHub
+gh auth login
 ```
 
-In Claude Code:
+Start Claude Code 2.1.275 or later in your repository, and type these one after the other:
 
 ```text
-/plugin marketplace add yottayoshida/repo-security-checkup
-/plugin install repo-security-checkup@repo-security-checkup
+/plugin install repo-security-checkup --marketplace yottayoshida/repo-security-checkup
+/repo-security-checkup
 ```
 
-Then type `/repo-security-checkup` in your repository, or ask for a security checkup. The clone needs a remote named `origin`. The first run downloads lists of known vulnerabilities, up to a few hundred megabytes, so it can take ten minutes. After 30 days you are reminded to run it again. Without Claude, run `python3 -I scripts/checkup.py --repo <path>`.
+The first checkup downloads lists of known vulnerabilities, up to a few hundred megabytes, and can take ten minutes. You also need Python 3.9 or later, and a remote named `origin` ([full list](docs/coverage.md#what-it-needs)).
 
-## What it does
+## What it checks
 
-- **Checks dependencies and GitHub Actions** on your default branch: lockfiles with [osv-scanner](https://google.github.io/osv-scanner/), workflows with [zizmor](https://docs.zizmor.sh).
-- **Looks for keys and tokens in the git history** of every branch and tag on the remote, with [gitleaks](https://github.com/gitleaks/gitleaks). It also reads what gitleaks alone passes over: files that `.gitattributes` hides from diffs, and changes made while merging. The report gives the place, never the value.
-- **Opens what you published.** If the repository is public, it downloads the version that people get by default of each of its packages on npm, crates.io and PyPI. It looks for keys and for files that should have stayed private, such as `.env`. In crates and in source archives for Python, it also looks for files that are in no commit. The report says when nobody can see which workflow built a version. It never installs, builds or runs a package.
-- **Reads the settings on GitHub that no file shows**, with your `gh` sign-in: whether force pushes to the default branch are blocked, what the token of a workflow may do, secret scanning, Dependabot alerts, deploy keys, webhooks and more. It only reads them and never changes one. GitHub shows most of them only to an admin of the repository; the rest of the checkup works without those rights.
-- **Tells "fixed" from "not looked at".** It plants a known problem in every run to see that the tools really work, and lists what they could not read and what your settings hide.
-- **Reminds you.** When you start or resume Claude Code in a terminal, in any folder, it tells you if a repository that you checked on this computer had its last checkup 30 or more days ago. If you move a clone, start Claude Code in it once, so that it is found again. You can [change the number of days or switch it off](docs/report.md#reminders).
-- **Compares on your computer.** osv-scanner downloads the vulnerability lists instead of sending the names of your dependencies, and results are saved in `.git`. A registry is only asked about names that everyone can already see in your public repository. Claude reads the report ([what leaves your computer](docs/data.md)).
+| Place | What it looks for | Tool |
+|---|---|---|
+| Dependencies | Versions in your lockfiles with a known vulnerability | [osv-scanner](https://google.github.io/osv-scanner/) |
+| GitHub Actions | Mistakes in workflows that could let others run code or read your secrets | [zizmor](https://docs.zizmor.sh) |
+| Git history | Keys and tokens on every branch and tag, also those that were removed later | [gitleaks](https://github.com/gitleaks/gitleaks) |
+| Published packages | Keys and private files in the latest version on npm, crates.io and PyPI, if the repository is public on GitHub | gitleaks and the plugin's own checks |
+| GitHub settings | Protections that are off, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |
 
-It does not look for vulnerabilities in your own code. Anthropic's [Claude Security plugin](https://code.claude.com/docs/en/claude-security) does that, and the two work well together.
+It checks what is on the remote, not changes that you have not pushed. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. The result is saved in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).
+
+It does not look for vulnerabilities in your own code. For that, use Anthropic's [Claude Security plugin](https://code.claude.com/docs/en/claude-security).
+
+## What it adds to the tools you have
+
+Keep Dependabot alerts and secret scanning on. This plugin tells you when they are off, looks at places they do not cover, and adds three things:
+
+- **It remembers.** You get one report, compared with the last one. A problem stays open until a checkup looks at the same place again and no longer finds it. A file that was renamed or cannot be read does not count as fixed.
+- **It says what was skipped.** A scanner can skip a file that it cannot read, and still end without an error. This plugin tests the scanners in every run with a known problem in a temporary folder, and lists what could not be checked, with the reason.
+- **It reminds you.** 30 days after the last checkup, you see a reminder when you start Claude Code in a terminal, in any folder. You can [change the number of days or switch it off](docs/report.md#reminders).
 
 ## Docs
 
-- [Reading the report](docs/report.md): the results, the sections, reminders, and how to live with a problem
-- [What is checked, and what is not](docs/coverage.md): the files it recognises, and its limits
+- [Reading the report](docs/report.md): the results, the reminders, and how to live with a problem
+- [What is checked, and what is not](docs/coverage.md): every kind of file, package and setting, and the limits
 - [What leaves your computer, and what is saved](docs/data.md)
 
 ## License
