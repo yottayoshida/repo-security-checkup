@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from . import tools
 from .batch import ask_together
-from .model import SEVERITIES, UNNAMED, Finding, Unit, plain
+from .model import PLACES_SHOWN, SEVERITIES, UNNAMED, Finding, Unit, listed, plain, python_name, read_json
 
 CHECK = "dependencies"
 TITLE = "Dependencies"
@@ -87,7 +87,7 @@ Inventory = namedtuple("Inventory", "units locks texts declared")
 Requirements = namedtuple("Requirements", "pinned loose includes")
 
 
-def run(source, folder):
+def run(source, folder, earlier=()):
     inventory = _inventory(source)
     findings = []
     tree = Path(folder, "tree")
@@ -95,6 +95,11 @@ def run(source, folder):
     for group in sorted({unit.group for unit in inventory.locks.values()}):
         findings += _check_group(group, inventory, tree, Path(folder, "planted", group))
     return inventory.units + list(inventory.locks.values()), findings
+
+
+def row(group):
+    labels = listed([f"{finding.label} ({finding.detail})" for finding in group], PLACES_SHOWN)
+    return f"`{group[0].subject}` in `{group[0].place}`: {labels}"
 
 
 def _inventory(source):
@@ -152,7 +157,7 @@ def _declares_dependencies(path, text):
     name = PurePosixPath(path).name
     if name in ("package.json", "composer.json"):
         try:
-            data = json.loads(text)
+            data = read_json(text)
             sections = ("dependencies", "devDependencies", "optionalDependencies", "require", "require-dev")
             named = [key for section in sections for key in (data.get(section) or {})]
         except (ValueError, AttributeError, TypeError):
@@ -212,7 +217,7 @@ def _generated_from_project(text, home):
 def _is_yarn_workspace(member, root_manifest):
     # The first version of the yarn.lock format does not name the workspaces.
     try:
-        declared = json.loads(root_manifest).get("workspaces") or []
+        declared = read_json(root_manifest).get("workspaces") or []
         patterns = declared.get("packages") or [] if isinstance(declared, dict) else declared
         patterns = [posixpath.normpath(pattern).split("/") for pattern in patterns]
     except (ValueError, AttributeError, TypeError):
@@ -226,7 +231,7 @@ def _is_yarn_workspace(member, root_manifest):
 def _workspace_members(lock_name, text):
     if lock_name in ("package-lock.json", "npm-shrinkwrap.json"):
         try:
-            return set(json.loads(text)["packages"])
+            return set(read_json(text)["packages"])
         except (ValueError, KeyError, TypeError):
             return set()
     if lock_name == "pnpm-lock.yaml":
@@ -392,7 +397,7 @@ def _usable_from_requirements(unit, packages, inventory):
     if any(path not in inventory.locks for path in wanted.includes):
         missed.append(UNNAMED)
         reasons.append("it includes a file that is not in the repository or cannot be read")
-    answered = {(_canonical(p["name"]), p["version"]) for p in packages}
+    answered = {(python_name(p["name"]), p["version"]) for p in packages}
     # pip and osv-scanner can read the same line differently, and a line that only pip sees would look clean.
     unanswered = {name for name, version in wanted.pinned if (name, version) not in answered}
     if unanswered:
@@ -401,7 +406,7 @@ def _usable_from_requirements(unit, packages, inventory):
     names = {name for name, _ in wanted.pinned}
     if reasons:
         _partly_checked(unit, reasons, missed, names - unanswered)
-    return [p for p in packages if _canonical(p["name"]) in names]
+    return [p for p in packages if python_name(p["name"]) in names]
 
 
 def _requirements(path, text):
@@ -418,9 +423,9 @@ def _requirements(path, text):
             continue
         pin, named = PIN.match(line), REQUIREMENT.match(line)
         if pin:
-            pinned.append((_canonical(pin.group(1)), pin.group(2)))
+            pinned.append((python_name(pin.group(1)), pin.group(2)))
         else:
-            loose.append(_canonical(named.group(1)) if named else UNNAMED)
+            loose.append(python_name(named.group(1)) if named else UNNAMED)
     return Requirements(pinned, loose, includes)
 
 
@@ -430,12 +435,8 @@ def _requirement_lines(text):
     return [" ".join(re.sub(r"(^|\s)#.*$", "", line).split()) for line in text.splitlines()]
 
 
-def _canonical(name):
-    return re.sub(r"[-_.]+", "-", name).lower()
-
-
 def _part(unit, name):
-    return _canonical(name) if unit.group == "python" else name
+    return python_name(name) if unit.group == "python" else name
 
 
 def _findings(unit, packages):

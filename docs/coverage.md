@@ -2,7 +2,7 @@
 
 ## How it avoids a false "clear"
 
-- **It plants a known problem in every run.** Next to your files, the tools get a package, a workflow or a commit that is known to be bad. If they miss it, nothing from that run counts as checked. Nothing can be planted in your settings on GitHub, so there only the answers that are known to mean "on" or "off" count. Any other answer means not checked.
+- **It plants a known problem in every run.** Next to your files, the tools get a package, a workflow or a commit that is known to be bad. If they miss it, nothing from that run counts as checked. Nothing can be planted in your settings on GitHub, so there only the answers that are known to mean "on" or "off" count. Any other answer means not checked. For a published package, a key is planted at the end of every single file that gitleaks reads.
 - **It checks what is on the remote**, as your clone last fetched it, not the files you are editing: the default branch, and for secrets every branch and tag. If the remote has moved on, the report says so.
 - **It runs the tools with and without your settings.** What only your settings hide is listed as suppressed.
 - **It lists what it cannot read:** broken files, formats it does not support, projects without a lockfile, requirements without an exact version, packages that come straight from git, npm and pnpm packages that come from a local archive, symbolic links, submodules, and files whose names differ only in upper and lower case. When a file could be checked only in part, the reason says so.
@@ -43,6 +43,28 @@ gitleaks reads the lines that each commit adds. When one private key replaces an
 
 The rule `generic-api-key` guesses from names such as "key" or "token", and is often wrong. Its findings have no rating and lead to **Review**. All other rules look for the known form of a key and count as high.
 
+## Published packages
+
+The names come from `package.json`, `Cargo.toml`, `pyproject.toml`, `setup.cfg` and `setup.py` on the default branch, wherever they are except below `node_modules`. The plugin asks npm, crates.io and PyPI for the version that people get by default: the one tagged `latest` on npm, and the newest stable one elsewhere. If crates.io or PyPI has no stable one, it takes a prerelease. This page calls it the current version. The plugin downloads it and reads all of its files. It never installs, builds or runs it, and does not run `setup.py` to learn a name.
+
+**A registry is only asked about a name that everyone can already see.** Before that, the plugin asks github.com without any sign-in, and goes on only if everyone gets to see the repository, at the commit that your clone has.
+
+| Name in the report | A problem when | Rated | No longer found when |
+|---|---|---|---|
+| the gitleaks rule, such as `npm-access-token` | A file holds a key or token of a known form | high | the registry no longer has that version |
+| `private-file` | A file such as `.env`, `.npmrc`, `id_rsa` or `.claude/settings.local.json`, or the folder `.git`, was published | high | the registry no longer has that version |
+| `stray-file` | A file in a crate, or in the source archive of a Python package, is in no commit on the remote | medium | the current version does not have it |
+| `provenance` | The registry does not show which workflow built the current version | low | the registry shows it for the current version |
+
+- **Files are compared by content, not by name.** A file whose content is anywhere on the branches and tags of the remote is not reported, because everyone can already read it there. For a key in such a file, see the git history. A committed `.env` is not reported at all.
+- **Not counted as stray:** what cargo and the Python tools always write, such as `Cargo.lock` and `PKG-INFO`; a version file that `pyproject.toml` names; files below a submodule; other line endings; and files that the repository keeps in Git LFS. Files that a build makes and only the package holds are reported. Put them on the [ignore list](report.md#living-with-a-problem) once.
+- **Left out, with the name in the report:** a package whose manifest says that it is not published (`"private": true`, `publish = false`, a `Private ::` classifier, or the switch of uv, Poetry or PDM), a name that is not on the registry, and a name that belongs to a package from another repository, by the link that the registry shows. If such a package is yours, for example because you publish a fork under another name, correct the link in its manifest and publish it again. Until then it is not looked at.
+- **Reported as not checked:** every package of a repository that is not public or not on github.com, and of a clone that is behind the remote, shallow or incomplete; a package without a link to a repository; a name with a scope, such as `@you/tool`, that npm does not show, because npm does not say whether it is private or not there; one that goes to another registry; one with more than 50 MB to download in one file or more than 100 MB of content or 50,000 files; one that is built in an unusual way; one of which no file is in the repository; and those that were left when asking the registries had taken five minutes. Packages with an open problem are asked about first, then the ones nearest to the top folder. If a package is never published, say so in its manifest. That also protects you from publishing it by accident.
+- **Not looked at:** every other version, such as an older one or a newer beta, except for the problems that were found in it before; other registries, such as RubyGems, container images, GitHub releases and Homebrew; stray files in npm packages and wheels, because those hold the result of a build; archives inside a package; keys that are encoded or compressed; the guesses of the rule `generic-api-key`; and what the other packages that you depend on contain.
+- **Not a check against a break-in:** the plugin does not verify the proof behind `provenance`, and does not notice when somebody else published a version.
+
+The settings and comments for gitleaks in your repository have no effect here. Only the [ignore list](report.md#living-with-a-problem) hides these problems.
+
 ## Settings on GitHub
 
 Read with `gh` for the repository that the remote `origin` names, if it is on github.com. Most of them are only shown to a sign-in with admin rights on the repository. Without those rights GitHub gives almost the same answer as for a setting that is off, so the plugin reads the text of the answer too, and says not checked when it is not sure.
@@ -73,4 +95,4 @@ Read with `gh` for the repository that the remote `origin` names, if it is on gi
 - It is made for repositories you maintain. It is not a sandbox for looking at code you do not trust.
 - The tools only know published vulnerabilities and known patterns. **Clear** does not mean that a repository is safe.
 - It checks packages, not the language itself: known vulnerabilities in Go's standard library, Python or Node.js are not reported.
-- It does not look for vulnerabilities in your own code, at the settings of your account or organization on GitHub, or at the files you publish. Every report ends with this list.
+- It does not look for vulnerabilities in your own code, or at the settings of your account or organization on GitHub or at a registry. Every report ends with this list.

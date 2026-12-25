@@ -201,13 +201,13 @@ class HistoryThatCannotBeRead(CheckupTest):
 
     def test_is_not_called_clear_when_gitleaks_loses_the_commit_of_a_secret(self):
         self.publish({"a.txt": key()})
-        source, run = Source(self.repo), history._gitleaks
+        source, run = Source(self.repo), history.scan
 
         def losing(*args, **options):
             clean, hits = run(*args, **options)
             return clean, [hit._replace(commit="") if hit.file.endswith("a.txt") else hit for hit in hits]
 
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(history, "_gitleaks", losing):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(history, "scan", losing):
             (unit,), findings = history.run(source, Path(folder))
         self.assertEqual((unit.checked, findings), (False, []))
 
@@ -243,7 +243,7 @@ class AKeyThatIsFound(CheckupTest):
 
     def test_is_reported_even_when_the_rest_could_not_be_read(self):
         self.publish({"a.txt": key()})
-        report = self.check(PATH=self.toolbox(gitleaks=self.stand_in('echo "10:00AM ERR broken" >&2; exit $code')))
+        report = self.check(PATH=self.toolbox(gitleaks=self.stand_in('[ "$1" = git ] && echo "10:00AM ERR broken" >&2; exit $code')))
         self.assertIn(":a.txt:", report.section("New"))
         self.assertIn("not read to the end", report.section("Not checked"))
 

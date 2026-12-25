@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -8,6 +10,7 @@ SOURCE = "source"
 UNNAMED = ""
 SEVERITIES = ("critical", "high", "unknown", "medium", "low", "info")
 URGENT = ("critical", "high")
+PLACES_SHOWN = 5
 
 
 def plain(value, limit=160):
@@ -15,7 +18,33 @@ def plain(value, limit=160):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def listed(items, limit):
+    more = f" and {len(items) - limit} more" if len(items) > limit else ""
+    return ", ".join(items[:limit]) + more
+
+
+def digest(text):
+    # Never save the name of a file itself: it can hold a secret.
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
+def read_json(text):
+    # Never leave this error to the callers: a file that is nested deeply enough would then end the whole checkup.
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise ValueError from None
+
+
+def python_name(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 class SetupError(Exception):
+    pass
+
+
+class Unusable(Exception):
     pass
 
 
