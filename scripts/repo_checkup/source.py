@@ -12,6 +12,9 @@ from .model import SOURCE, SetupError, Unit, plain
 FILE_MODES = ("100644", "100755")
 SYMLINK = "120000"
 SUBMODULE = "160000"
+GITHUB_HOSTS = ("github.com", "www.github.com", "ssh.github.com")
+URL = re.compile(r"[\w+.-]+://(?:[^/]*@)?([^/:@]+)(?::\d*)?(?:/(.*))?", re.S)
+SCP_LIKE = re.compile(r"(?:[^/@]*@)?([^/:@]+):(?!//)(.*)", re.S)
 
 
 class Source:
@@ -23,7 +26,7 @@ class Source:
             raise SetupError("git is not installed.")
         self.root = self._git_path(repo_path, "--show-toplevel", "This is not a git repository with a working tree.")
         self.common_dir = self._git_path(self.root, "--git-common-dir", "git could not find this repository's data.")
-        self.repository = self._repository_name()
+        self.host, self.repository, self.github = self._remote()
         self.branch, remote_commit, self.remote_tips = self._default_branch()
         ref = f"refs/remotes/origin/{self.branch}"
         found = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
@@ -44,14 +47,13 @@ class Source:
             raise SetupError(message)
         return Path(os.fsdecode(done.stdout.rstrip(b"\n"))).resolve()
 
-    def _repository_name(self):
+    def _remote(self):
         done = self._git("remote", "get-url", "origin")
         if done.code != 0:
             raise SetupError("This repository has no remote named origin, so there is no default branch to check.")
         url = done.stdout.decode("utf-8", "replace").strip()
-        # Never keep the whole URL: it can carry a user name and a token.
-        parts = re.findall(r"[^/:@]+", re.sub(r"\.git/?$", "", re.split(r"[?#]", url)[0]))
-        return plain("/".join(parts[-2:]))
+        host, name, github = read_address(url)
+        return host, name or plain(self.root.name), github
 
     def _default_branch(self):
         done = self._git("ls-remote", "--symref", "origin", "HEAD", "refs/heads/*", "refs/tags/*", timeout=30)
@@ -138,6 +140,15 @@ class Source:
     def text(self, path):
         return self.read([path])[path].decode("utf-8", "replace")
 
+    def lines(self, path):
+        if path not in self.entries:
+            return [], ""
+        problem = self.obstacle(path)
+        if problem:
+            return [], f"`{path}` was not used, so it hides nothing: {problem}"
+        lines = [line.strip() for line in self.text(path).splitlines()]
+        return [line for line in lines if line and not line.startswith("#")], ""
+
     def export(self, paths, folder):
         for path, data in self.read(paths).items():
             target = Path(folder, path)
@@ -145,6 +156,30 @@ class Source:
             # Never overwrite: one file would then hide the content of another.
             with open(target, "xb") as file:
                 file.write(data)
+
+
+def github_name(text):
+    found = re.fullmatch(r"[A-Za-z0-9_-]+/([A-Za-z0-9._-]+)", str(text))
+    return found.group() if found and found.group(1) not in (".", "..") else ""
+
+
+def read_address(url):
+    # Never keep the whole address, nor any part of one that has an unknown form: it can carry a user name and a token.
+    found = URL.fullmatch(url) or SCP_LIKE.fullmatch(url)
+    if url.startswith("file://"):
+        host, path = "", url[len("file://"):]
+    elif found:
+        host, path = found.group(1).lower(), found.group(2) or ""
+    elif "://" in url:
+        return "unknown", "", ""
+    else:
+        host, path = "", url
+    if host and "@" in path:
+        # Never show such a path, or cut it before this: it can be the second half of a password that holds a slash.
+        return "unknown", "", ""
+    path = re.sub(r"\.git/?$", "", re.split(r"[?#]", path)[0])
+    name = plain("/".join(re.findall(r"[^/:@]+", path)[-2:]))
+    return host, name, github_name(path.strip("/")) if host in GITHUB_HOSTS else ""
 
 
 def _name_on_disk(path):

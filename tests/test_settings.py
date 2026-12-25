@@ -1,0 +1,359 @@
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+
+from fake_github import (
+    ALL, GOOD, HOOK, HOOKS, KEYS, NOT_FOUND, OFF, PROTECTION, READER, REPOSITORY, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW, WRITER,
+    GitHubTest, SettingsTest, private,
+)
+from helpers import CHECKUP, random_text
+
+sys.path.insert(0, str(CHECKUP.parent))
+
+from repo_checkup import settings, tools  # noqa: E402
+from repo_checkup.model import compare  # noqa: E402
+from repo_checkup.source import read_address  # noqa: E402
+
+
+class ASetting(SettingsTest):
+    def test_is_checked_when_github_says_that_it_is_fine(self):
+        seen = self.look()
+        self.assertEqual((set(seen.units), seen.problems, seen.unread, seen.not_here), (ALL, {}, set(), set()))
+
+    def test_is_a_problem_when_github_says_that_it_is_not(self):
+        problems = self.look(OFF).problems
+        self.assertEqual({place: finding.severity for place, finding in problems.items()}, {
+            "force-push": "medium", "workflow-token": "medium", "workflow-approval": "low", "fork-approval": "low",
+            "self-hosted-runners:6": "high", "secret-scanning": "medium", "push-protection": "medium",
+            "dependabot-alerts": "medium", "private-reporting": "low", "deploy-keys:8": "medium", "webhooks:9": "medium",
+        })
+        self.assertEqual(problems["webhooks:9"].link, "https://github.com/Owner/project/settings/hooks/9")
+
+    def test_is_not_checked_after_any_other_answer(self):
+        hidden = {**REPOSITORY, "security_and_analysis": None}
+        for answer in (NOT_FOUND, (403, {"message": "Forbidden"}), (429, {}), (500, "<html>"), (200, "<html>"), (200, ""), (200, None), (200, "null"), (200, {}), (200, 3), (0, "")):
+            for repository in (hidden, {**REPOSITORY, "security_and_analysis": {}}, {**REPOSITORY, "security_and_analysis": {name: {"status": "new"} for name in SCANNING}}):
+                with self.subTest(answer=answer, shown=repository["security_and_analysis"]):
+                    seen = self.look({**dict.fromkeys(GOOD, answer), "": (200, repository)})
+                    self.assertEqual((seen.unread, seen.problems, seen.not_here), (ALL, {}, set()))
+
+    def test_is_not_checked_when_only_the_text_of_the_answer_is_fine(self):
+        shown = {**REPOSITORY, "security_and_analysis": None}
+        for status in (202, 403, 500):
+            seen = self.look({**{path: (status, answer[1]) for path, answer in GOOD.items()}, "": (200, shown)})
+            self.assertEqual((seen.unread, seen.problems), (ALL, {}), status)
+
+    def test_is_checked_when_its_list_is_empty(self):
+        self.assertEqual(self.look({KEYS: (200, []), HOOKS: (200, [])}).unread, set())
+
+
+class NoSettingIsChecked(SettingsTest):
+    def reasons(self, **options):
+        seen = self.look(**options)
+        self.assertEqual((seen.unread, seen.problems), (ALL, {}))
+        return {unit.reason for unit in seen.units.values()}
+
+    def test_without_gh(self):
+        self.assertEqual(self.reasons(installed=False), {settings.MISSING_TOOL})
+
+    def test_without_a_sign_in(self):
+        self.assertEqual(self.reasons(gh=lambda *args, **options: tools.Result(4, b"", "")), {settings.SIGNED_OUT})
+        self.assertEqual(self.reasons(answers={"": (401, {"message": "Bad credentials"})}), {settings.SIGNED_OUT})
+
+    def test_when_the_repository_is_not_shown(self):
+        self.assertEqual(self.reasons(answers={"": NOT_FOUND}), {settings.UNSEEN})
+
+    def test_when_github_does_not_answer(self):
+        for answer in ((0, ""), (429, {}), (403, {"message": "API rate limit exceeded"})):
+            self.assertEqual(self.reasons(answers={"": answer}), {settings.NO_ANSWER})
+
+    def test_when_the_answer_does_not_say_which_repository_it_is_about(self):
+        for change in ({"id": None}, {"full_name": "../x"}, {"full_name": "Owner/.."}, {"default_branch": None}):
+            self.assertEqual(self.reasons(answers={"": (200, {**REPOSITORY, **change})}), {"GitHub gave an answer that this plugin does not know (HTTP 200)"})
+
+    def test_when_the_remote_may_be_another_github(self):
+        self.assertEqual(self.reasons(host="github.example.com", github=""), {settings.NOT_GITHUB})
+        self.assertEqual(self.asked, [])
+
+    def test_and_none_is_expected_on_another_kind_of_host(self):
+        for host in ("", "gitlab.com", "bitbucket.org", "codeberg.org"):
+            self.assertEqual(self.look(host=host, github="").units, {})
+
+
+class ForcePushes(SettingsTest):
+    def state(self, protection, bypass=(), rules=None):
+        listed = [{"type": "deletion", "ruleset_id": 1}] + [{"type": "non_fast_forward", "ruleset_id": number} for number, _ in enumerate(bypass, 10)]
+        answers = {f"rulesets/{number}": (200, {"current_user_can_bypass": skip} if skip else {}) for number, skip in enumerate(bypass, 10)}
+        seen = self.look({**answers, PROTECTION: protection, RULES: rules or (200, listed)})
+        if "force-push" in seen.not_here:
+            return "not here"
+        if "force-push" in seen.unread:
+            self.assertNotIn("force-push", seen.problems)
+            return "not checked"
+        return " ".join(f"{place}: {finding.label}" for place, finding in seen.problems.items()) or "fine"
+
+    def protected(self, allowed, for_admins):
+        return 200, {"allow_force_pushes": {"enabled": allowed}, "enforce_admins": {"enabled": for_admins}}
+
+    def test_are_fine_when_something_stops_them_for_everybody(self):
+        self.assertEqual(self.state(self.protected(False, True)), "fine")
+        for protection in (UNPROTECTED, NOT_FOUND, self.protected(True, True), self.protected(False, False)):
+            for bypass in (["never"], ["pull_requests_only"], ["always", "never"], ["never", "always"], [None, "never"]):
+                self.assertEqual(self.state(protection, bypass), "fine", (protection, bypass))
+
+    def test_are_a_problem_when_nothing_stops_them(self):
+        for protection in (UNPROTECTED, self.protected(True, True), self.protected(True, False)):
+            self.assertEqual(self.state(protection), "force-push: the rule that blocks force pushes to `main` is off")
+
+    def test_are_a_problem_when_you_can_skip_what_stops_them(self):
+        blocked = "force-push:bypass: the rule that blocks force pushes to `main` does not apply to you"
+        self.assertEqual(self.state(self.protected(False, False)), blocked)
+        for bypass in (["always"], ["exempt"], ["always", "exempt"]):
+            self.assertEqual(self.state(UNPROTECTED, bypass), blocked)
+
+    def test_are_not_checked_when_a_part_of_the_answer_is_missing(self):
+        for protection in (NOT_FOUND, UPGRADE, (200, {}), self.protected(None, True), self.protected(False, None)):
+            self.assertEqual(self.state(protection), "not checked", protection)
+        for bypass in ([None], ["always", None], ["sometimes"]):
+            self.assertEqual(self.state(UNPROTECTED, bypass), "not checked", bypass)
+        for rules in (UPGRADE, NOT_FOUND, (200, {}), (200, [{}]), (200, [{"type": "non_fast_forward"}]), (200, [], 'Link: <https://x>; rel="next"\r\n')):
+            self.assertEqual(self.state(UNPROTECTED, rules=rules), "not checked", rules)
+        rule = [{"type": "non_fast_forward", "ruleset_id": 1}]
+        for skip in ("never", "always"):
+            seen = self.look({PROTECTION: UNPROTECTED, RULES: (200, rule), "rulesets/1": (403, {"current_user_can_bypass": skip})})
+            self.assertEqual((seen.unread, seen.problems), ({"force-push"}, {}), skip)
+
+    def test_are_not_checked_for_the_reason_that_fits(self):
+        rule, more = [{"type": "non_fast_forward", "ruleset_id": 1}], 'Link: <https://x>; rel="next"\r\n'
+        for answers, reason in (
+            ({PROTECTION: NOT_FOUND}, settings.NOT_SHOWN), ({PROTECTION: (0, None)}, settings.NO_ANSWER), ({RULES: (500, "")}, "HTTP 500"), ({RULES: (200, [], more)}, settings.TOO_MANY),
+            ({RULES: (200, rule), "rulesets/1": (0, None)}, settings.NO_ANSWER), ({RULES: (200, rule), "rulesets/1": NOT_FOUND}, settings.NOT_SHOWN), ({RULES: (200, rule), "rulesets/1": (200, {})}, "HTTP 200"),
+        ):
+            self.assertIn(reason, self.look({**GOOD, PROTECTION: UNPROTECTED, "rulesets/1": (200, {}), **answers}).units["force-push"].reason)
+
+    def test_cannot_be_stopped_in_a_private_repository_on_the_free_plan(self):
+        self.assertEqual(self.state(UPGRADE, rules=UPGRADE), "not here")
+
+    def test_are_looked_up_for_the_branch_with_exactly_that_name(self):
+        self.look({"": (200, {**REPOSITORY, "default_branch": "a/../b#{branch}"})})
+        asked = "\n".join(self.asked)
+        self.assertIn("repos/Owner/project/branches/a%2F..%2Fb%23%7Bbranch%7D/protection", asked)
+        self.assertIn("repos/Owner/project/rules/branches/a%2F..%2Fb%23%7Bbranch%7D?per_page=100", asked)
+
+
+class ASettingThatDependsOnTheRepository(SettingsTest):
+    def test_is_not_available_outside_a_public_repository_when_it_only_matters_there(self):
+        for visibility in ("private", "internal"):
+            seen = self.look({**OFF, "": private(visibility=visibility)})
+            self.assertEqual(seen.not_here - {"secret-scanning", "push-protection"}, set(settings.ONLY_IF_PUBLIC))
+        self.assertIn("fork-approval", self.look({**OFF, "": private(visibility=None)}).unread)
+
+    def test_is_not_available_only_when_this_sign_in_could_have_seen_it(self):
+        scanning = {"secret-scanning", "push-protection"}
+        self.assertEqual(self.look({"": private()}).not_here & scanning, scanning)
+        for changes in (
+            {WORKFLOW: NOT_FOUND}, {WORKFLOW: (200, {})}, {"": private(visibility="internal")}, {"": private(visibility="public")},
+            {"": private(permissions={"admin": False, "push": True})}, {"": private(permissions=None)},
+        ):
+            seen = self.look({**GOOD, "": private(), **changes})
+            self.assertEqual((scanning & seen.unread, scanning & seen.not_here), (scanning, set()), changes)
+
+    def test_is_not_checked_in_an_archived_repository(self):
+        seen = self.look({"": (200, {**REPOSITORY, "archived": True})})
+        self.assertEqual((seen.unread, seen.not_here, seen.problems), (ALL, set(), {}))
+
+
+class AList(SettingsTest):
+    more = 'Link: <https://api.github.com/x?page=2>; rel="next"\r\n'
+
+    def test_is_not_checked_when_there_is_more_than_one_page(self):
+        for name, path, body in (("deploy-keys", KEYS, [READER, WRITER]), ("webhooks", HOOKS, [HOOK]), ("self-hosted-runners", RUNNERS, {"total_count": 0, "runners": []})):
+            seen = self.look({**GOOD, path: (200, body, self.more)})
+            self.assertEqual(seen.unread, {name})
+        self.assertEqual(set(self.look({KEYS: (200, [WRITER], self.more)}).problems), {"deploy-keys:8"})
+
+    def test_of_runners_is_not_checked_when_it_is_shorter_than_its_own_count(self):
+        self.assertEqual(self.look({RUNNERS: (200, {"total_count": 1, "runners": []})}).unread, {"self-hosted-runners"})
+
+    def test_is_not_checked_when_it_holds_something_unknown(self):
+        for path, item in ((KEYS, {"id": 1, "title": "x"}), (KEYS, {"title": "x", "read_only": False}), (KEYS, "x"), (HOOKS, {"id": 1, "active": True}), (HOOKS, {**HOOK, "config": {"url": "https://x"}})):
+            seen = self.look({**GOOD, path: (200, [item])})
+            self.assertEqual((len(seen.unread), seen.problems), (1, {}), item)
+
+    def test_leaves_out_what_is_switched_off(self):
+        off = {**HOOK, "active": False, "config": {"url": "http://example.com", "insecure_ssl": "1"}}
+        seen = self.look({KEYS: (200, [{**WRITER, "enabled": False}]), HOOKS: (200, [off])})
+        self.assertEqual((seen.problems, seen.unread), ({}, set()))
+
+    def test_has_a_problem_when_a_webhook_uses_plain_http(self):
+        self.assertIn("plain http", self.look({HOOKS: (200, [{**HOOK, "config": {"url": "http://example.com", "insecure_ssl": "0"}}])}).problems["webhooks:9"].label)
+
+
+class AnAddress(unittest.TestCase):
+    def test_on_github_is_recognised_in_every_form(self):
+        word = "a#b?c@d"
+        for url in (
+            "https://github.com/Owner/my.repo_1", "https://github.com/Owner/my.repo_1.git", "https://github.com/Owner/my.repo_1/", f"https://{word}@github.com/Owner/my.repo_1.git",
+            f"https://user:{word}@github.com/Owner/my.repo_1", "git@github.com:Owner/my.repo_1.git", "github.com:Owner/my.repo_1", "git@github.com:/Owner/my.repo_1.git",
+            "ssh://git@github.com/Owner/my.repo_1.git", "ssh://git@ssh.github.com:443/Owner/my.repo_1.git", "https://GitHub.com/Owner/my.repo_1", "https://www.github.com/Owner/my.repo_1",
+        ):
+            self.assertEqual(read_address(url)[1:], ("Owner/my.repo_1", "Owner/my.repo_1"), url)
+
+    def test_elsewhere_or_of_another_form_is_not_taken_for_github(self):
+        for url, host in (
+            ("https://evil.example/github.com/o/r", "evil.example"), ("https://github.com.evil.example/o/r", "github.com.evil.example"), ("https://github.com/a/b/c", "github.com"),
+            ("https://github.com/o", "github.com"), ("https://github.com/o/..", "github.com"), ("https://github.com/o/..git", "github.com"), ("https://github.com/o/r%2Fx", "github.com"),
+            ("git@github-work:o/r.git", "github-work"), ("https://github.com@evil.example/o/r", "evil.example"), ("/home/github.com/o/r", ""), ("file:///home/github.com/o/r.git", ""), ("../github.com/o/r", ""),
+        ):
+            self.assertEqual(read_address(url)[::2], (host, ""), url)
+
+    def test_never_gives_away_a_token(self):
+        for word in ("FIRST", "x/FIRST", "FIRST@x", "FIRST#x", "x?FIRST", "1/FIRST#x", "ab/FIRST?x"):
+            for url in (f"https://{word}@github.com", f"https://user:{word}@github.com/", f"https://user:{word}@github.com/o/r", f"https://github.com/o/r?t={word}", f"user:{word}@github.com:o/r"):
+                self.assertNotIn("first", " ".join(read_address(url)).lower(), url)
+
+
+class ALineOfTheIgnoreList(SettingsTest):
+    def test_does_not_hide_by_name_what_can_grow(self):
+        for name in settings.NUMBERED:
+            seen = self.look(OFF, ignore=name)
+            self.assertFalse([place for place, finding in seen.problems.items() if finding.suppressed])
+            self.assertIn("1 line(s) of `.repo-security-checkup-ignore` were not used", seen.units["force-push"].note)
+
+    def test_does_not_turn_not_checked_into_checked(self):
+        self.assertIn("force-push", self.look({PROTECTION: NOT_FOUND}, ignore="force-push").unread)
+
+    def test_also_hides_what_was_found_before_the_repository_was_renamed(self):
+        before = self.look({PROTECTION: UNPROTECTED})
+        old = before.problems["force-push"]
+        old.unit = "owner/old-name force-push"
+        now = self.look(ignore="force-push")
+        result = compare([old], now.units.values(), now.problems.values(), "2026-01-01")
+        self.assertEqual((result.newly_suppressed, result.file_gone), ([now.problems["force-push"]], []))
+
+    def test_that_accepts_an_exception_does_not_accept_that_the_rule_is_gone(self):
+        mine = {PROTECTION: (200, {"allow_force_pushes": {"enabled": False}, "enforce_admins": {"enabled": False}})}
+        for answers, suppressed in ((mine, True), ({PROTECTION: UNPROTECTED}, False)):
+            problems = self.look(answers, ignore="force-push:bypass").problems
+            self.assertEqual([finding.suppressed for finding in problems.values()], [suppressed])
+
+
+class ACheckupOnGitHub(GitHubTest):
+    def test_is_clear_when_every_setting_is_fine(self):
+        report = self.checkup()
+        self.assertEqual(report.verdict, "Clear", report.text)
+        self.assertIn("GitHub settings (gh 9.9.9): 11 of 11 settings checked", report.section("Checked"))
+        self.assertIn("covers only runners that are registered with this repository itself right now", report.section("Checked"))
+
+    def test_only_reads_and_only_from_github(self):
+        self.checkup(OFF)
+        self.assertGreater(len(self.asked()), 8)
+        for line in self.asked():
+            self.assertRegex(line, r"^api --method GET --hostname github\.com --include repos/Owner/project\b")
+        self.assertEqual(set((self.github / "telemetry").read_text("utf-8").split()), {"telemetry:false"})
+
+    def test_never_shows_or_saves_what_a_key_or_an_address_holds(self):
+        mark = random_text(20)
+        hook = {**HOOK, "config": {"url": f"http://{mark}.example.com/{mark}?{mark}", "insecure_ssl": "0", "secret": mark}}
+        report = self.checkup({KEYS: (200, [{**WRITER, "key": f"ssh-ed25519 {mark}", "added_by": mark}]), HOOKS: (200, [hook]), RUNNERS: (200, {"total_count": 1, "runners": [{"id": 6, "name": mark}]})})
+        self.assertEqual(len(re.findall(r"`(?:deploy-keys:8|webhooks:9|self-hosted-runners:6)`", report.section("New"))), 3)
+        self.assertNotIn(mark, report.text + report.errors + report.saved)
+
+    def test_names_every_key_and_every_setting_that_was_not_checked(self):
+        keys = [{**WRITER, "id": number} for number in range(100, 130)]
+        report = self.checkup({**dict.fromkeys(GOOD, (500, "")), "": GOOD[""], KEYS: (200, keys)})
+        self.assertEqual(len(set(re.findall(r"`deploy-keys:\d+`", report.section("New")))), 30)
+        rows = report.section("Not checked").strip().splitlines()
+        self.assertEqual((len(rows), len(re.findall(r"`[a-z-]+`", rows[0]))), (1, 8), rows)
+        self.assertIn("8 not checked", report.text)
+
+    def test_says_which_settings_the_repository_does_not_have(self):
+        report = self.checkup({"": private(), PROTECTION: UPGRADE, RULES: UPGRADE})
+        self.assertEqual(report.verdict, "Clear", report.text)
+        self.assertIn("5 of 11 settings checked", report.section("Checked"))
+        self.assertIn("Not available: `fork-approval`, `self-hosted-runners`, `private-reporting` (they only matter in a public repository", report.section("Checked"))
+        self.assertIn("Not available: `force-push`, `secret-scanning`, `push-protection` (a private repository on this plan", report.section("Checked"))
+
+
+class ASettingThatWasOff(GitHubTest):
+    off = {PROTECTION: UNPROTECTED}
+
+    def test_is_open_until_a_run_sees_that_it_is_fine(self):
+        self.assertIn("`force-push`", self.checkup(self.off).section("New"))
+        report = self.checkup({PROTECTION: NOT_FOUND})
+        self.assertIn("`force-push`", report.section("Not rechecked"))
+        self.assertEqual(report.verdict, "Incomplete")
+        self.assertIn("`force-push`", self.checkup(self.off).section("Still open"))
+        self.assertIn("`force-push`", self.checkup(GOOD).section("No longer found"))
+
+    def test_is_not_said_to_be_gone_because_of_another_version_of_gh(self):
+        self.checkup(self.off)
+        report = self.checkup(GOOD, version="9.9.10")
+        self.assertIn("gh 9.9.10", report.section("Checked"))
+        self.assertNotIn("9.9.9", report.section("No longer found"))
+
+    def test_stays_open_when_the_repository_no_longer_has_it(self):
+        for answers in ({"": private(), PROTECTION: UPGRADE, RULES: UPGRADE}, {"": (200, {**REPOSITORY, "archived": True})}):
+            self.checkup({**GOOD, **self.off, RUNNERS: OFF[RUNNERS]})
+            report = self.checkup(answers)
+            self.assertIn("`force-push`", report.section("Not rechecked"))
+            self.assertIn("`self-hosted-runners:6`", report.section("Not rechecked"))
+            self.assertIn("since it was made private", report.section("Not rechecked"))
+            self.assertEqual((report.section("No longer found"), report.verdict), ("", "Incomplete"))
+
+    def test_stays_open_when_the_repository_is_renamed(self):
+        self.checkup(self.off)
+        self.answer({**GOOD, **self.off, "": (200, {**REPOSITORY, "full_name": "Owner/renamed"})}, "Owner/renamed")
+        self.move("git@github.com:Owner/renamed.git")
+        self.answer({"": (0, None)}, "Owner/renamed")
+        self.assertIn("`force-push`", self.checkup().section("File gone"))
+        self.answer({"": (200, {**REPOSITORY, "full_name": "Owner/renamed"})}, "Owner/renamed")
+        report = self.checkup()
+        self.assertIn("`force-push`", report.section("Still open"))
+        self.assertEqual((report.section("File gone"), report.section("New")), ("", ""))
+
+    def test_is_not_closed_or_replaced_by_that_of_another_repository(self):
+        self.checkup(self.off)
+        self.move("git@github.com:Owner/other.git")
+        for answers, new in ((self.off, 1), ({}, 0)):
+            self.answer({**GOOD, "": (200, {**REPOSITORY, "id": 43, "full_name": "Owner/other"}), **answers}, "Owner/other")
+            report = self.checkup()
+            self.assertIn("Owner/project/settings/branches", report.section("File gone"))
+            self.assertIn("the remote now has another address", report.section("File gone"))
+            self.assertEqual(report.section("New").count("Owner/other/settings/branches"), new)
+
+    def test_is_kept_when_the_answers_do_not_say_which_key_is_missing(self):
+        self.checkup({KEYS: (200, [WRITER, {**WRITER, "id": 80}])})
+        report = self.checkup({KEYS: (200, [{**WRITER, "read_only": True}], AList.more)})
+        self.assertIn("`deploy-keys:8`", report.section("No longer found"))
+        self.assertIn("`deploy-keys:80`", report.section("Not rechecked"))
+
+
+class TheIgnoreList(GitHubTest):
+    def test_hides_a_setting_that_is_off_on_purpose_and_keeps_counting_it(self):
+        self.checkup(OFF)
+        self.publish({settings.IGNORE_LIST: "# why\ndependabot-alerts  # Renovate does this\ndeploy-keys:8\n"})
+        report = self.checkup()
+        self.assertEqual(set(re.findall(r"`([a-z-]+(?::\d+)?)`: ", report.section("Newly suppressed"))), {"dependabot-alerts", "deploy-keys:8"})
+        self.assertNotIn("dependabot-alerts", report.section("Still open"))
+        self.assertIn("`dependabot-alerts`", self.checkup(dict.fromkeys(GOOD, NOT_FOUND)).section("Suppressed"))
+        self.publish({settings.IGNORE_LIST: ""})
+        self.assertIn("`dependabot-alerts`", self.checkup({**GOOD, **OFF}).section("Still open"))
+
+    def test_says_what_it_did_not_use_without_repeating_it(self):
+        self.publish({settings.IGNORE_LIST: "no-such-setting\ndeploy-keys\nwebhooks:9\nforce-push\n"})
+        report = self.checkup({**GOOD, PROTECTION: NOT_FOUND})
+        self.assertIn("2 line(s) of", report.section("Checked"))
+        self.assertIn("hide nothing now: `webhooks:9`", report.section("Checked"))
+        self.assertNotIn("no-such-setting", report.text)
+
+
+class ARepositoryElsewhere(GitHubTest):
+    def test_has_no_settings_to_check(self):
+        self.move(str(self.remote))
+        report = self.checkup()
+        self.assertIn("GitHub settings: nothing to check (the remote is not on GitHub)", report.section("Checked"))
+        self.assertEqual(report.verdict, "Clear")
+        self.assertEqual(self.asked(), [])
