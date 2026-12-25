@@ -49,8 +49,9 @@ Version = namedtuple("Version", "commit path blob before is_merge")
 
 
 def run(source, folder):
-    ignored, notes = _ignore_list(source)
-    unit = Unit(CHECK, CHECK, HISTORY, ignored=ignored, note="not read")
+    lines, note = source.lines(IGNORE_LIST)
+    notes = [note]
+    unit = Unit(CHECK, CHECK, HISTORY, ignored=set(map(_digest, lines)), note="not read")
     if not tools.find(TOOL):
         return [unit.not_checked(MISSING_TOOL)], []
     if source.is_shallow():
@@ -283,16 +284,6 @@ def _settings(source, history, folder):
     copy = folder / "settings.toml"
     copy.write_text(history.name_stand_ins_too(text), "utf-8")
     return copy, ""
-
-
-def _ignore_list(source):
-    if IGNORE_LIST not in source.entries:
-        return set(), []
-    problem = source.obstacle(IGNORE_LIST)
-    if problem:
-        return set(), [f"`{IGNORE_LIST}` was not used, so it hides nothing: {problem}"]
-    lines = [line.strip() for line in source.text(IGNORE_LIST).splitlines()]
-    return {_digest(line) for line in lines if line and not line.startswith("#")}, []
 
 
 def _names_that_hold_a_secret(names, folder):

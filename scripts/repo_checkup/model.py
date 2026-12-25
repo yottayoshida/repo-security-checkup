@@ -24,11 +24,13 @@ class Unit:
     check: str
     group: str
     name: str
+    shown: str = ""
     reason: str = ""
     missed: set = field(default_factory=set)
     seen: set = field(default_factory=set)
     ignored: set = field(default_factory=set)
     note: str = ""
+    not_here: str = ""
 
     @property
     def checked(self):
@@ -39,6 +41,9 @@ class Unit:
         return self
 
     def covers(self, part):
+        # Never close a problem with this: a setting that the repository no longer has was not put right.
+        if self.not_here:
+            return False
         if not self.missed:
             return self.checked
         if part in self.missed:
@@ -64,6 +69,8 @@ class Finding:
     suppressed: bool = False
     first_seen: str = ""
     file_gone: bool = False
+    # Never set this for something found in a file: the same text in another file is another problem.
+    known_anywhere: bool = False
 
 
 @dataclass
@@ -106,7 +113,8 @@ def compare(previous, units, findings, today):
 
     def moved(old, finding):
         # Never let a hidden problem, or one that turned up later, stand in for an open one: nobody looked at that file again.
-        return (old.check, old.unit) not in here and not old.file_gone and (old.suppressed or not finding.suppressed)
+        same = finding.known_anywhere or not old.file_gone and (old.suppressed or not finding.suppressed)
+        return same and (old.check, old.unit) not in here
 
     match("keys", same_file)
     hidden_before = {key for key, old in matched.items() if old.suppressed}

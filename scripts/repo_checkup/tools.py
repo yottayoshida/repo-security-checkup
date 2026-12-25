@@ -30,7 +30,8 @@ def run(name, args, *, timeout, pass_env=(), extra_env=None, stdin=None):
     if not path:
         return DID_NOT_RUN
     env = {key: os.environ[key] for key in COMMON_ENV + tuple(pass_env) if key in os.environ}
-    env.update(extra_env or {})
+    # Never leave this out: gh would send usage data, and who switched that off in the environment would not be heard here.
+    env.update({"GH_TELEMETRY": "false", **(extra_env or {})})
     # Never start a tool from inside the repository: npm, cargo, rustup and others
     # read settings from the working directory, and some of those settings run code.
     with tempfile.TemporaryDirectory(prefix="repo-checkup-cwd-") as empty:

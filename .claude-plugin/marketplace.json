@@ -9,7 +9,7 @@
     {
       "name": "repo-security-checkup",
       "source": "./",
-      "description": "A security checkup for your own repository that you can repeat: known-vulnerable dependencies, risky GitHub Actions and secrets in the git history, compared with the last checkup, with everything it could not check listed."
+      "description": "A security checkup for your own repository that you can repeat: known-vulnerable dependencies, risky GitHub Actions, secrets in the git history and risky settings on GitHub, compared with the last checkup, with everything it could not check listed."
     }
   ]
 }

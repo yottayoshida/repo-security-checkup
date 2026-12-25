@@ -10,11 +10,11 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from repo_checkup import dependencies, history, report, store, tools, workflows  # noqa: E402
+from repo_checkup import dependencies, history, report, settings, store, tools, workflows  # noqa: E402
 from repo_checkup.model import SetupError, compare  # noqa: E402
 from repo_checkup.source import Source  # noqa: E402
 
-CHECKS = (dependencies, workflows, history)
+CHECKS = (dependencies, workflows, history, settings)
 
 
 def main():

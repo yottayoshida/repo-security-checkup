@@ -2,7 +2,7 @@
 
 ## How it avoids a false "clear"
 
-- **It plants a known problem in every run.** Next to your files, the tools get a package, a workflow or a commit that is known to be bad. If they miss it, nothing from that run counts as checked.
+- **It plants a known problem in every run.** Next to your files, the tools get a package, a workflow or a commit that is known to be bad. If they miss it, nothing from that run counts as checked. Nothing can be planted in your settings on GitHub, so there only the answers that are known to mean "on" or "off" count. Any other answer means not checked.
 - **It checks what is on the remote**, as your clone last fetched it, not the files you are editing: the default branch, and for secrets every branch and tag. If the remote has moved on, the report says so.
 - **It runs the tools with and without your settings.** What only your settings hide is listed as suppressed.
 - **It lists what it cannot read:** broken files, formats it does not support, projects without a lockfile, requirements without an exact version, packages that come straight from git, npm and pnpm packages that come from a local archive, symbolic links, submodules, and files whose names differ only in upper and lower case. When a file could be checked only in part, the reason says so.
@@ -43,9 +43,34 @@ gitleaks reads the lines that each commit adds. When one private key replaces an
 
 The rule `generic-api-key` guesses from names such as "key" or "token", and is often wrong. Its findings have no rating and lead to **Review**. All other rules look for the known form of a key and count as high.
 
+## Settings on GitHub
+
+Read with `gh` for the repository that the remote `origin` names, if it is on github.com. Most of them are only shown to a sign-in with admin rights on the repository. Without those rights GitHub gives almost the same answer as for a setting that is off, so the plugin reads the text of the answer too, and says not checked when it is not sure.
+
+| Name in the report | A problem when | Rated |
+|---|---|---|
+| `force-push` | The rule that blocks force pushes to the default branch is off, both in branch protection and in the rulesets, or it does not apply to you | medium |
+| `workflow-token` | The token of a workflow can write unless the workflow says otherwise | medium |
+| `workflow-approval` | Workflows can create and approve pull requests | low |
+| `fork-approval` | The repository is public, and workflows of a first pull request run without approval unless its author is new to GitHub | low |
+| `self-hosted-runners` | The repository is public and has a self-hosted runner, also one that is offline | high |
+| `secret-scanning`, `push-protection` | It is off | medium |
+| `dependabot-alerts` | They are off | medium |
+| `private-reporting` | The repository is public, and private vulnerability reporting is off | low |
+| `deploy-keys` | A deploy key can write | medium |
+| `webhooks` | An active webhook uses plain http or does not check certificates | medium |
+
+- **Force pushes that you can make yourself** count as a problem, because then a slip, a program that uses your sign-in or a stolen token can make them too. GitHub's documentation says that branch protection does not apply to administrators unless "Do not allow bypassing the above settings" is on, so that has to be on as well. Only the rule made for this counts, not another one that may stop a force push as a side effect.
+- **Listed as not available, not as a problem:** what a private repository on a free plan does not have; and `fork-approval`, `self-hosted-runners` and `private-reporting` when the repository is not public. A problem that was found before stays open, because nobody looked at it again. If it no longer matters to you, put it on the [ignore list](report.md#living-with-a-problem).
+- **Not seen:** runners that an organization shares, and runners that remove themselves after each job unless one is there during the checkup; other people, teams, apps or deploy keys that may force push as an exception; webhooks, rules for Actions and members of the organization; the rights of GitHub Apps; and two-factor sign-in of your account.
+- **Not opened:** the alerts of Dependabot, secret scanning and code scanning. The plugin only looks at whether they are on.
+- **Not asked:** the settings of an archived repository, because nobody can change them there, and those on any other host than github.com. In an archived repository they are listed as not checked, so the result cannot be Clear. On gitlab.com, bitbucket.org, codeberg.org and in a folder on your computer there is nothing to check. For every other host, all settings are listed as not checked, and the result cannot be Clear: it can be a GitHub Enterprise Server, or a name for GitHub from your ssh settings, and the plugin cannot tell.
+
+`fork-approval` does not protect workflows that run on `pull_request_target`. Those run without approval, and zizmor reports them.
+
 ## Limits
 
 - It is made for repositories you maintain. It is not a sandbox for looking at code you do not trust.
 - The tools only know published vulnerabilities and known patterns. **Clear** does not mean that a repository is safe.
 - It checks packages, not the language itself: known vulnerabilities in Go's standard library, Python or Node.js are not reported.
-- It does not look for vulnerabilities in your own code, at your settings on GitHub, or at the files you publish. Every report ends with this list.
+- It does not look for vulnerabilities in your own code, at the settings of your account or organization on GitHub, or at the files you publish. Every report ends with this list.
