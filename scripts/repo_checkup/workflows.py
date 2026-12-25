@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import tools
 from .batch import ask_together
-from .model import Finding, Unit, plain
+from .model import PLACES_SHOWN, Finding, Unit, listed, plain
 
 CHECK = "workflows"
 TITLE = "GitHub Actions"
@@ -65,6 +65,11 @@ def run(source, folder):
     for path, problem in problems.items():
         readable[path].not_checked(problem)
     return list(units.values()), findings
+
+
+def row(group):
+    places = listed([f"`{finding.place}`" for finding in group], PLACES_SHOWN)
+    return f"`{group[0].subject}` in {places}: {group[0].label}"
 
 
 def _check(units, tree, planted, token):

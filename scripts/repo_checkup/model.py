@@ -8,11 +8,17 @@ SOURCE = "source"
 UNNAMED = ""
 SEVERITIES = ("critical", "high", "unknown", "medium", "low", "info")
 URGENT = ("critical", "high")
+PLACES_SHOWN = 5
 
 
 def plain(value, limit=160):
     text = re.sub(r"[^\x20-\x7e\u00a0-\ud7ff\uf900-\ufffd]|[\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff`]", "?", str(value))
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def listed(items, limit):
+    more = f" and {len(items) - limit} more" if len(items) > limit else ""
+    return ", ".join(items[:limit]) + more
 
 
 class SetupError(Exception):

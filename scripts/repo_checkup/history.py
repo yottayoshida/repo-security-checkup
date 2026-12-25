@@ -1,32 +1,24 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import secrets
-import string
 from collections import namedtuple
-from pathlib import Path
 
 from . import tools
-from .model import UNNAMED, Finding, Unit, plain
+from .gitleaks import GUESS, MISSING_TOOL, NAME_HIDDEN, OWN_GIT_SETTINGS_OFF, TOOL, names_that_hold_a_secret, planted_line, scan
+from .model import PLACES_SHOWN, UNNAMED, Finding, Unit, listed, plain
 
 CHECK = "secrets"
 TITLE = "Secrets in the git history"
-TOOL = "gitleaks"
 HISTORY = "git history"
 SETTINGS = ".gitleaks.toml"
 IGNORE_LIST = ".gitleaksignore"
 
-GUESS = "generic-api-key"
-FOUND = 77
-ATTEMPTS = 3
-LARGEST_REPORT = 100_000_000
 EVERY_TIP = "--glob=refs/scan/*"
 HIT_COMMITS = "--no-walk --glob=refs/hits/*"
 TEXT = (b"100", b"120")
-OWN_GIT_SETTINGS_OFF = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C"}
 
 PRIVATE_KEY = "-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY"
 KEY_BEGINS = re.compile(rb"(?i)%s(?: BLOCK)?-----" % PRIVATE_KEY.encode())
@@ -35,16 +27,17 @@ KEY_ENDS = re.compile(rb"(?i)KEY(?: BLOCK)?-----")
 # A quoted key with a backslash can spell `path` in a way that the first half does not see.
 READS_ANOTHER_FILE = re.compile(r"""(?i)(?<![\w-])["']?(?:path|url)["']?\s*=|["'][^"'\n]*\\[^"'\n]*["']\s*=""")
 
-MISSING_TOOL = "gitleaks is not installed"
 SHALLOW = "this clone is shallow, so older commits are missing; run `git fetch --unshallow origin` and check again"
 PARTIAL = "this clone leaves out file contents (a partial clone); check a full clone instead"
 UNREADABLE = "git or gitleaks failed or ran out of time, so it was not read to the end (git must be 2.36 or later)"
 BACKSLASH = "a file name in it ends with a backslash, and gitleaks skips such a file without saying so"
 TOO_OLD = "a commit in it is dated 1970, so the checkup cannot tell whether gitleaks read to the end"
 NO_ANSWER = "the remote did not answer, so its tags and newer commits were not looked at"
-NAME_HIDDEN = "(name hidden, it looks like a secret)"
 
-Hit = namedtuple("Hit", "commit file rule line last_line")
+WHY_NOT_RECHECKED = "A secret can also be listed here because its commit is no longer on any branch or tag. GitHub can still show such a commit."
+WHY_GONE = "A commit never changes, so a secret is listed here because gitleaks or git changed, not because it was fixed."
+MANY = GUESS
+
 Version = namedtuple("Version", "commit path blob before is_merge")
 
 
@@ -68,7 +61,7 @@ def run(source, folder):
     else:
         unit.not_checked(_unreached(source, history), {UNNAMED}, history.commits)
     unit.note = ". ".join(["not fully read" if unread else f"commits read: {len(history.commits)}", *filter(None, notes)])
-    return [unit], _findings(unit, hits, shown, _names_that_hold_a_secret({hit.file for hit in hits}, folder))
+    return [unit], _findings(unit, hits, shown, names_that_hold_a_secret({hit.file for hit in hits}, folder))
 
 
 def _unreached(source, history):
@@ -197,7 +190,7 @@ class History:
         # Never use `--no-prefix`: gitleaks drops the first folder of every name, whatever it is.
         top = f"x{secrets.token_hex(8)}/"
         log = f"--topo-order --text --no-diff-merges {selection} --src-prefix={top} --dst-prefix={top}"
-        clean, hits = _gitleaks(["git", str(self.bare), "--platform=none", *options, f"--log-opts={log}"], self.folder, timeout)
+        clean, hits = scan(["git", str(self.bare), "--platform=none", *options, f"--log-opts={log}"], self.folder, timeout)
         found = {hit.commit for hit in hits}
         own = []
         for hit in hits:
@@ -222,7 +215,7 @@ def _commit(ref, date, *more):
 
 
 def _planted():
-    text = _planted_line()
+    text = planted_line()
     return "\n".join(["blob", "mark :1", f"data {len(text)}", text, *_commit("planted", 1, "M 100644 :1 planted.txt"), ""])
 
 
@@ -232,31 +225,6 @@ def _quoted(path):
 
 def _refs(prefix, commits):
     return "".join(f"reset refs/{prefix}{number}\nfrom {commit}\n\n" for number, commit in enumerate(commits))
-
-
-def _planted_line():
-    return "token = ghp_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
-
-
-def _gitleaks(args, folder, timeout, stdin=None):
-    report = folder / f"{secrets.token_hex(8)}.json"
-    # Never use exit code 1 for "found": gitleaks also ends with 1 when it could not start.
-    fixed = ["--no-banner", "--no-color", "--redact=100", f"--exit-code={FOUND}", "--report-format=json", f"--report-path={report}"]
-    for _ in range(ATTEMPTS):
-        done = tools.run(TOOL, [*args, *fixed], timeout=timeout, extra_env=OWN_GIT_SETTINGS_OFF, stdin=stdin)
-        # Never trust a run in which git said anything: gitleaks then stops before it has read everything, and ends as usual.
-        # Never give up after the first one either: a guard around git can have something to say just once.
-        clean = " ERR " not in done.stderr
-        if clean:
-            break
-    if done.code != FOUND or not report.is_file() or report.stat().st_size > LARGEST_REPORT:
-        return False, []
-    try:
-        # Never keep the other fields: the message, the match and the author can hold a secret, even when it is redacted elsewhere.
-        hits = [Hit(item["Commit"], item["File"], item["RuleID"], int(item["StartLine"]), int(item["EndLine"])) for item in json.loads(report.read_bytes())]
-    except (ValueError, KeyError, TypeError):
-        return False, []
-    return clean, hits
 
 
 def _shown(source, history, folder, hits):
@@ -286,20 +254,6 @@ def _settings(source, history, folder):
     return copy, ""
 
 
-def _names_that_hold_a_secret(names, folder):
-    if not names:
-        return set()
-    names = sorted(names)
-    # Never look at the name alone: many rules want a space or the end of the line after a key, not `.txt` or a slash.
-    forms = [form for name in names for form in (name, re.sub(r"\.\w{1,8}(?=[./]|$)|/", " ", name), re.sub(r"[/.-]", " ", name))]
-    lines = [re.sub(r"[\r\n]", " ", form) for form in forms] + [_planted_line()]
-    _, hits = _gitleaks(["stdin", "--ignore-gitleaks-allow"], folder, 60, "\n".join(lines).encode("utf-8", "replace") + b"\n")
-    found = {hit.line for hit in hits}
-    if len(lines) not in found:
-        return set(names)
-    return {names[(line - 1) // 3] for line in found if line < len(lines)}
-
-
 def _findings(unit, hits, shown, secret_names):
     places = {(hit.commit, hit.file, hit.line) for hit in shown}
     findings = []
@@ -316,6 +270,18 @@ def _findings(unit, hits, shown, secret_names):
             suppressed=ignored or (hit.commit, hit.file, hit.line) not in places,
         ))
     return findings
+
+
+def same_row(finding):
+    return finding.check, finding.subject, finding.place, finding.subject == GUESS or finding.detail
+
+
+def row(group):
+    return f"`{group[0].subject}`: {listed([f'`{finding.detail}`' for finding in group], PLACES_SHOWN)}"
+
+
+def coverage(units):
+    return units[0].note
 
 
 def _digest(text):

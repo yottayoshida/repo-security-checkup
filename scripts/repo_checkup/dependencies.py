@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from . import tools
 from .batch import ask_together
-from .model import SEVERITIES, UNNAMED, Finding, Unit, plain
+from .model import PLACES_SHOWN, SEVERITIES, UNNAMED, Finding, Unit, listed, plain
 
 CHECK = "dependencies"
 TITLE = "Dependencies"
@@ -95,6 +95,11 @@ def run(source, folder):
     for group in sorted({unit.group for unit in inventory.locks.values()}):
         findings += _check_group(group, inventory, tree, Path(folder, "planted", group))
     return inventory.units + list(inventory.locks.values()), findings
+
+
+def row(group):
+    labels = listed([f"{finding.label} ({finding.detail})" for finding in group], PLACES_SHOWN)
+    return f"`{group[0].subject}` in `{group[0].place}`: {labels}"
 
 
 def _inventory(source):

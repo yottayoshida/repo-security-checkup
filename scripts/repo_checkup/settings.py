@@ -50,6 +50,12 @@ NOT_PUBLIC = "they only matter in a public repository, so nobody asked"
 NOT_IN_PLAN = "a private repository on this plan does not have it"
 RUNNERS_NOTE = "`self-hosted-runners` covers only runners that are registered with this repository itself right now, not those that an organization shares"
 
+OWN_RULES = True
+NOTHING_TO_CHECK = " (the remote is not on GitHub)"
+COUNTED, LEFT_OUT = "settings", "Not available"
+WHY_NOT_RECHECKED = "A setting can also be listed here because the repository no longer has it, for example since it was made private."
+WHY_FILE_GONE = "A setting is listed here when the remote now has another address, so nobody looked at the earlier one again."
+
 Answer = namedtuple("Answer", "status body more code")
 Result = namedtuple("Result", "problems unread not_here seen", defaults=((), "", "", ()))
 FINE = Result()
@@ -81,6 +87,10 @@ def run(source, folder):
         f"These lines of `{IGNORE_LIST}` hide nothing now: {', '.join(f'`{entry}`' for entry in idle)}" if idle else "",
     ]))
     return list(units.values()), findings
+
+
+def row(group):
+    return f"`{group[0].place}`: {group[0].label}"
 
 
 def _ignore_list(source):
