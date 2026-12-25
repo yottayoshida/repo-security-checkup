@@ -102,6 +102,8 @@ class CheckupTest(unittest.TestCase):
     maxDiff = None
 
     def setUp(self):
+        # Never leave the made-up keys to chance: gitleaks passes over about 1 in 100 of them.
+        random.seed(self.id())
         missing = [tool for tool in TOOLS if not shutil.which(tool)]
         self.assertFalse(missing, "these tests need the real tools")
         self.box = Path(tempfile.mkdtemp(prefix="checkup-test-")).resolve()
