@@ -71,7 +71,7 @@ Read with `gh` for the repository that the remote `origin` names, if it is on gi
 
 | Name in the report | A problem when | Rated |
 |---|---|---|
-| `force-push` | The rule that blocks force pushes to the default branch is off, both in branch protection and in the rulesets, or it does not apply to you | medium |
+| `force-push` | The rule that blocks force pushes to the default branch is off, both in branch protection and in the rulesets, or it does not apply to you (then named `force-push:bypass`) | medium |
 | `workflow-token` | The token of a workflow can write unless the workflow says otherwise | medium |
 | `workflow-approval` | Workflows can create and approve pull requests | low |
 | `fork-approval` | The repository is public, and workflows of a first pull request run without approval unless its author is new to GitHub | low |
@@ -83,6 +83,8 @@ Read with `gh` for the repository that the remote `origin` names, if it is on gi
 | `webhooks` | An active webhook uses plain http or does not check certificates | medium |
 
 - **Force pushes that you can make yourself** count as a problem, because then a slip, a program that uses your sign-in or a stolen token can make them too. GitHub's documentation says that branch protection does not apply to administrators unless "Do not allow bypassing the above settings" is on, so that has to be on as well. Only the rule made for this counts, not another one that may stop a force push as a side effect.
+- **Not tried on a real repository:** whether GitHub really lets an administrator force push while "Do not allow bypassing the above settings" is off (reported as `force-push:bypass`), and whether a ruleset without "Block force pushes", such as one that only asks for a pull request, stops a force push anyway (reported as `force-push`). Unless another rule blocks force pushes for you too, the plugin reports a problem, and that can be a false alarm. Also not tried: a repository where Actions is switched off. Its Actions settings can be listed as a problem although no workflow runs, or as not checked. In a private repository, `secret-scanning` and `push-protection` can then be listed as not checked too.
+- **Tried only with a sign-in made in the browser with `gh auth login`,** not with a fine-grained token. gh uses a token in `GH_TOKEN` or `GITHUB_TOKEN` before that sign-in. Settings that a token cannot see should be listed as not checked, so the result cannot be Clear. The report then names missing admin rights as the usual reason, but it can also be the permissions of the token.
 - **Listed as not available, not as a problem:** what a private repository on a free plan does not have; and `fork-approval`, `self-hosted-runners` and `private-reporting` when the repository is not public. A problem that was found before stays open, because nobody looked at it again. If it no longer matters to you, put it on the [ignore list](report.md#living-with-a-problem).
 - **Not seen:** runners that an organization shares, and runners that remove themselves after each job unless one is there during the checkup; other people, teams, apps or deploy keys that may force push as an exception; webhooks, rules for Actions and members of the organization; the rights of GitHub Apps; and two-factor sign-in of your account.
 - **Not opened:** the alerts of Dependabot, secret scanning and code scanning. The plugin only looks at whether they are on.

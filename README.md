@@ -35,7 +35,7 @@ Found in an earlier checkup, not always the last one. This run could not confirm
 
 ## Quick start
 
-You need Claude Code 2.1.269 or later, Python 3.9 or later, git 2.36 or later, curl, and four tools. A missing tool is reported, never installed behind your back.
+You need macOS or Linux, Claude Code 2.1.269 or later, Python 3.9 or later, git 2.36 or later, curl, and four tools. A missing tool is reported, never installed behind your back.
 
 ```bash
 brew install osv-scanner zizmor gitleaks gh
@@ -49,14 +49,14 @@ In Claude Code:
 /plugin install repo-security-checkup@repo-security-checkup
 ```
 
-Then type `/repo-security-checkup` in your repository, or ask for a security checkup. After 30 days you are reminded to run it again. Without Claude, run `python3 -I scripts/checkup.py --repo <path>`.
+Then type `/repo-security-checkup` in your repository, or ask for a security checkup. The clone needs a remote named `origin`. The first run downloads lists of known vulnerabilities, up to a few hundred megabytes, so it can take ten minutes. After 30 days you are reminded to run it again. Without Claude, run `python3 -I scripts/checkup.py --repo <path>`.
 
 ## What it does
 
 - **Checks dependencies and GitHub Actions** on your default branch: lockfiles with [osv-scanner](https://google.github.io/osv-scanner/), workflows with [zizmor](https://docs.zizmor.sh).
 - **Looks for keys and tokens in the git history** of every branch and tag on the remote, with [gitleaks](https://github.com/gitleaks/gitleaks). It also reads what gitleaks alone passes over: files that `.gitattributes` hides from diffs, and changes made while merging. The report gives the place, never the value.
 - **Opens what you published.** If the repository is public, it downloads the version that people get by default of each of its packages on npm, crates.io and PyPI. It looks for keys and for files that should have stayed private, such as `.env`. In crates and in source archives for Python, it also looks for files that are in no commit. The report says when nobody can see which workflow built a version. It never installs, builds or runs a package.
-- **Reads the settings on GitHub that no file shows**, with your `gh` sign-in: whether force pushes to the default branch are blocked, what the token of a workflow may do, secret scanning, Dependabot alerts, deploy keys, webhooks and more. It only reads them and never changes one.
+- **Reads the settings on GitHub that no file shows**, with your `gh` sign-in: whether force pushes to the default branch are blocked, what the token of a workflow may do, secret scanning, Dependabot alerts, deploy keys, webhooks and more. It only reads them and never changes one. GitHub shows most of them only to an admin of the repository; the rest of the checkup works without those rights.
 - **Tells "fixed" from "not looked at".** It plants a known problem in every run to see that the tools really work, and lists what they could not read and what your settings hide.
 - **Reminds you.** When you start or resume Claude Code in a terminal, in any folder, it tells you if a repository that you checked on this computer had its last checkup 30 or more days ago. If you move a clone, start Claude Code in it once, so that it is found again. You can [change the number of days or switch it off](docs/report.md#reminders).
 - **Compares on your computer.** osv-scanner downloads the vulnerability lists instead of sending the names of your dependencies, and results are saved in `.git`. A registry is only asked about names that everyone can already see in your public repository. Claude reads the report ([what leaves your computer](docs/data.md)).
