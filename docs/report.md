@@ -25,6 +25,28 @@ The line next to the result counts what is open, what was not checked and what w
 | Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, and the packages that could not be opened or asked about |
 | Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, and the version of each tool |
 
+## Reminders
+
+When a last checkup is 30 or more days old, you see this when you start or resume a session, in any folder:
+
+```text
+Security checkup due: ~/work/shop (last one 45 days ago), ~/work/site (last one 33 days ago).
+Run /repo-security-checkup <folder>.
+```
+
+The five oldest are named and the rest are counted. A `?` in a name stands for a character that cannot be shown safely. A repository is no longer mentioned after its next checkup, whatever the result of that checkup is. Two clones of the same repository count separately, because each has its own last result.
+
+- **Another number of days, or no reminders at all:** change `Days until a reminder` of this plugin in `/config`. `0` switches the reminder off.
+- **No reminders for one repository:** move its folder `.git/repo-security-checkup/` away. The next checkup there is then a first one, so read the next section before you do it.
+- **`its last result cannot be read`:** run the checkup there. It says what to do.
+- **`could not be put on the list for reminders`:** the reminder comes only when you start Claude Code in that repository, until the script can write to `~/.local/state/repo-security-checkup/`.
+- **Not mentioned:** a repository that was never checked, and one whose folder you moved or deleted. When you start Claude Code in its new folder, or in another worktree of it, it is found again.
+- **A network drive that does not answer:** when a repository on the list is on it, the script is stopped after 10 seconds, and no reminder comes for any repository.
+- **git does not answer within 3 seconds:** a submodule, or a clone that keeps its data in another folder, can be left out this time.
+- **Claude does not see the reminder.** Name the folder when you ask for the checkup.
+
+The reminder was tested in the terminal. Other apps may not show it.
+
 ## When you removed a file on purpose
 
 The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move the folder `.git/repo-security-checkup/` away. The next checkup is then a first one. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it.

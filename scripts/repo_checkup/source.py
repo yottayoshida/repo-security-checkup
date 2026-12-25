@@ -22,6 +22,11 @@ PARTIAL = "this clone leaves out file contents (a partial clone); check a full c
 NO_ANSWER = "the remote did not answer, so its tags and newer commits were not looked at"
 
 
+def git_path(start, flag, **options):
+    done = tools.git(["-C", str(Path(start).resolve()), "rev-parse", "--path-format=absolute", flag], **options)
+    return Path(os.fsdecode(done.stdout.rstrip(b"\n"))).resolve() if done.code == 0 and done.stdout.strip() else None
+
+
 class Source:
     # Never read the working tree: a branch or an unsaved edit would then decide
     # what is still open on the default branch.
@@ -29,8 +34,12 @@ class Source:
     def __init__(self, repo_path):
         if not tools.find("git"):
             raise SetupError("git is not installed.")
-        self.root = self._git_path(repo_path, "--show-toplevel", "This is not a git repository with a working tree.")
-        self.common_dir = self._git_path(self.root, "--git-common-dir", "git could not find this repository's data.")
+        self.root = git_path(repo_path, "--show-toplevel")
+        if not self.root:
+            raise SetupError("This is not a git repository with a working tree.")
+        self.common_dir = git_path(self.root, "--git-common-dir")
+        if not self.common_dir:
+            raise SetupError("git could not find this repository's data.")
         self.host, self.repository, self.github = self._remote()
         self.branch, remote_commit, self.remote_tips = self._default_branch()
         ref = f"refs/remotes/origin/{self.branch}"
@@ -45,12 +54,6 @@ class Source:
 
     def _git(self, *args, **options):
         return tools.git(["-C", str(self.root), *args], **options)
-
-    def _git_path(self, start, flag, message):
-        done = tools.git(["-C", str(Path(start).resolve()), "rev-parse", "--path-format=absolute", flag])
-        if done.code != 0 or not done.stdout.strip():
-            raise SetupError(message)
-        return Path(os.fsdecode(done.stdout.rstrip(b"\n"))).resolve()
 
     def _remote(self):
         done = self._git("remote", "get-url", "origin")

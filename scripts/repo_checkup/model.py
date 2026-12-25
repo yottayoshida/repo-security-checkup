@@ -3,8 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import traceback
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 SOURCE = "source"
 UNNAMED = ""
@@ -38,6 +40,12 @@ def read_json(text):
 
 def python_name(name):
     return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def place_of(error):
+    # Never add the message or the traceback: they can quote a file that holds a secret.
+    last = traceback.extract_tb(error.__traceback__)[-1]
+    return f"{type(error).__name__} at {Path(last.filename).name}:{last.lineno}"
 
 
 class SetupError(Exception):

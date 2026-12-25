@@ -1,6 +1,6 @@
 {
   "name": "repo-security-checkup",
-  "description": "A repeatable security checkup for your own repository, from its author.",
+  "description": "A regular security checkup for your own repository, from its author.",
   "owner": {
     "name": "Iori Yoshida",
     "url": "https://github.com/yottayoshida"
@@ -9,7 +9,7 @@
     {
       "name": "repo-security-checkup",
       "source": "./",
-      "description": "A security checkup for your own repository that you can repeat: known-vulnerable dependencies, risky GitHub Actions, secrets in the git history, mistakes in published packages and risky settings on GitHub, compared with the last checkup, with everything it could not check listed."
+      "description": "A regular security checkup for your own repository, with a reminder: known-vulnerable dependencies, risky GitHub Actions, secrets in the git history, mistakes in published packages and risky settings on GitHub, compared with the last checkup, with everything it could not check listed."
     }
   ]
 }
