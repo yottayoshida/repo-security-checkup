@@ -5,7 +5,8 @@ from .model import SEVERITIES, listed, plain, verdict
 NEVER_CHECKED = (
     "Vulnerabilities in your own code. Anthropic's Claude Security plugin looks for those (`/claude-security`).",
     "Secrets in pull requests, in commit messages, and in the files that gitleaks skips, such as images and lockfiles.",
-    "The files you publish, and the settings of your account or organization on GitHub.",
+    "Other versions of your published packages than the one people get by default, packages at other registries, container images and release files.",
+    "The settings of your account or organization on GitHub or at a registry.",
 )
 FILES_SHOWN = 20
 WHY_FILE_GONE = (
@@ -62,12 +63,15 @@ def _section(title, findings, checks, dates, note, more):
     for finding in sorted(findings, key=lambda f: (SEVERITIES.index(f.severity), f.check, f.place, f.subject)):
         same_row = getattr(checks[finding.check], "same_row", lambda f: (f.check, f.unit, f.subject))
         rows.setdefault(same_row(finding), []).append(finding)
-    many = [key for key, group in rows.items() if group[0].subject == getattr(checks[group[0].check], "MANY", None)]
-    left_out = [rows.pop(key) for key in many[FILES_SHOWN:]]
+    many = {}
+    for key, (first, *_) in rows.items():
+        if hasattr(checks[first.check], "many") and checks[first.check].many(first.subject):
+            many.setdefault((first.check, first.subject), []).append(key)
+    left_out = [[rows.pop(key) for key in keys[FILES_SHOWN:]] for keys in many.values()]
     lines = [_row(group, checks[group[0].check], dates) for group in rows.values()]
-    if left_out:
-        first = left_out[0][0]
-        lines.append(f"- **{first.severity}** `{first.subject}`: {sum(map(len, left_out))} more in {len(left_out)} other files")
+    for groups in filter(None, left_out):
+        first = groups[0][0]
+        lines.append(f"- **{first.severity}** `{first.subject}`: {sum(map(len, groups))} more in {len(groups)} other places")
     return ["", f"## {title}", ""] + ([note, ""] if note else []) + lines
 
 

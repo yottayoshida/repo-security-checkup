@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -21,7 +23,28 @@ def listed(items, limit):
     return ", ".join(items[:limit]) + more
 
 
+def digest(text):
+    # Never save the name of a file itself: it can hold a secret.
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
+def read_json(text):
+    # Never leave this error to the callers: a file that is nested deeply enough would then end the whole checkup.
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise ValueError from None
+
+
+def python_name(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
 class SetupError(Exception):
+    pass
+
+
+class Unusable(Exception):
     pass
 
 

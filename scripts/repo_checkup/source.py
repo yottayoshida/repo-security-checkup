@@ -16,6 +16,11 @@ GITHUB_HOSTS = ("github.com", "www.github.com", "ssh.github.com")
 URL = re.compile(r"[\w+.-]+://(?:[^/]*@)?([^/:@]+)(?::\d*)?(?:/(.*))?", re.S)
 SCP_LIKE = re.compile(r"(?:[^/@]*@)?([^/:@]+):(?!//)(.*)", re.S)
 
+OUT_OF_DATE = "the remote has other commits; run `git fetch origin` and check again"
+SHALLOW = "this clone is shallow, so older commits are missing; run `git fetch --unshallow origin` and check again"
+PARTIAL = "this clone leaves out file contents (a partial clone); check a full clone instead"
+NO_ANSWER = "the remote did not answer, so its tags and newer commits were not looked at"
+
 
 class Source:
     # Never read the working tree: a branch or an unsaved edit would then decide
@@ -75,7 +80,7 @@ class Source:
         if remote_commit is None:
             return unit.not_checked("the remote did not answer, so newer commits may exist")
         if remote_commit != self.commit:
-            return unit.not_checked("the remote has other commits; run `git fetch origin` and check again")
+            return unit.not_checked(OUT_OF_DATE)
         return unit
 
     def _list_files(self):
@@ -98,6 +103,10 @@ class Source:
         if done.code != 0:
             raise SetupError("git could not list the branches of the remote.")
         return done.stdout.decode().split()
+
+    def objects_from(self, tips):
+        done = self._git("rev-list", "--objects", "--no-object-names", "--ignore-missing", "--stdin", stdin="".join(f"{tip}\n" for tip in tips).encode(), timeout=300)
+        return set(done.stdout.decode().split()) if done.code == 0 else set()
 
     def object_format(self):
         return self._git("rev-parse", "--show-object-format").stdout.decode().strip() or "sha1"
@@ -156,6 +165,11 @@ class Source:
             # Never overwrite: one file would then hide the content of another.
             with open(target, "xb") as file:
                 file.write(data)
+
+
+def refs_missing(count):
+    command = "git fetch origin '+refs/heads/*:refs/remotes/origin/*' --tags"
+    return f"the remote has {count} branch(es) or tag(s) that this clone does not have; run `{command}` and check again"
 
 
 def github_name(text):

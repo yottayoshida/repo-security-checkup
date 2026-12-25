@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-import json
 import re
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from urllib.parse import quote
 
-from . import tools
-from .model import UNNAMED, Finding, Unit, plain
+from . import ignore_list, tools
+from .model import UNNAMED, Finding, Unit, plain, read_json
 from .source import github_name
 
 CHECK = "settings"
 TITLE = "GitHub settings"
 TOOL = "gh"
-IGNORE_LIST = ".repo-security-checkup-ignore"
 ELSEWHERE = ("", "gitlab.com", "bitbucket.org", "codeberg.org")
 
 SETTINGS = {
@@ -36,6 +34,7 @@ NUMBERED = ("self-hosted-runners", "deploy-keys", "webhooks")
 # Never use one name for both: who accepts that they can skip a rule themselves did not accept that there is none.
 SKIPPED = "bypass"
 ENTRY = re.compile("|".join([*(f"{name}:[0-9]+" if name in NUMBERED else name for name in SETTINGS), f"force-push:{SKIPPED}"]))
+WANTED = "a name as the report gives it with a problem, such as `dependabot-alerts`, or `deploy-keys:123` with the number"
 WORKFLOW = "actions/permissions/workflow"
 
 NOT_GITHUB = "the address of the remote does not name a repository on github.com, the only place this check can ask"
@@ -61,10 +60,10 @@ Result = namedtuple("Result", "problems unread not_here seen", defaults=((), "",
 FINE = Result()
 
 
-def run(source, folder):
+def run(source, folder, earlier=()):
     if source.host in ELSEWHERE:
         return [], []
-    entries, note = _ignore_list(source)
+    entries, note = ignore_list.read(source, False, ENTRY, WANTED)
     units = {name: Unit(CHECK, CHECK, f"{source.repository.lower()} {name}", shown=name, ignored=entries) for name in SETTINGS}
     first = next(iter(units.values()))
     first.note = note
@@ -84,23 +83,13 @@ def run(source, folder):
     first.note = ". ".join(filter(None, [
         note,
         RUNNERS_NOTE if "self-hosted-runners" in read else "",
-        f"These lines of `{IGNORE_LIST}` hide nothing now: {', '.join(f'`{entry}`' for entry in idle)}" if idle else "",
+        f"These lines of `{ignore_list.IGNORE_LIST}` hide nothing now: {', '.join(f'`{entry}`' for entry in idle)}" if idle else "",
     ]))
     return list(units.values()), findings
 
 
 def row(group):
     return f"`{group[0].place}`: {group[0].label}"
-
-
-def _ignore_list(source):
-    lines, note = source.lines(IGNORE_LIST)
-    entries = [line.split("#")[0].strip() for line in lines]
-    known = {entry for entry in entries if ENTRY.fullmatch(entry)}
-    unused = sum(entry not in known for entry in entries)
-    if unused:
-        note = f"{unused} line(s) of `{IGNORE_LIST}` were not used: each must be a name as the report gives it with a problem, such as `dependabot-alerts`, or `deploy-keys:123` with the number"
-    return known, note
 
 
 def _repository(source):
@@ -148,7 +137,7 @@ def _ask(name, path=""):
     head, _, body = done.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
     status = re.match(rb"HTTP/\S+ (\d{3})\b", head)
     try:
-        data = json.loads(body)
+        data = read_json(body)
     except ValueError:
         data = None
     more = re.search(rb'^link:.*rel="next"', head, re.I | re.M)

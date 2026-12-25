@@ -243,7 +243,7 @@ class AKeyThatIsFound(CheckupTest):
 
     def test_is_reported_even_when_the_rest_could_not_be_read(self):
         self.publish({"a.txt": key()})
-        report = self.check(PATH=self.toolbox(gitleaks=self.stand_in('echo "10:00AM ERR broken" >&2; exit $code')))
+        report = self.check(PATH=self.toolbox(gitleaks=self.stand_in('[ "$1" = git ] && echo "10:00AM ERR broken" >&2; exit $code')))
         self.assertIn(":a.txt:", report.section("New"))
         self.assertIn("not read to the end", report.section("Not checked"))
 

@@ -12,7 +12,7 @@ from helpers import CHECKUP, random_text
 
 sys.path.insert(0, str(CHECKUP.parent))
 
-from repo_checkup import settings, tools  # noqa: E402
+from repo_checkup import ignore_list, settings, tools  # noqa: E402
 from repo_checkup.model import compare  # noqa: E402
 from repo_checkup.source import read_address  # noqa: E402
 
@@ -334,16 +334,16 @@ class ASettingThatWasOff(GitHubTest):
 class TheIgnoreList(GitHubTest):
     def test_hides_a_setting_that_is_off_on_purpose_and_keeps_counting_it(self):
         self.checkup(OFF)
-        self.publish({settings.IGNORE_LIST: "# why\ndependabot-alerts  # Renovate does this\ndeploy-keys:8\n"})
+        self.publish({ignore_list.IGNORE_LIST: "# why\ndependabot-alerts  # Renovate does this\ndeploy-keys:8\n"})
         report = self.checkup()
         self.assertEqual(set(re.findall(r"`([a-z-]+(?::\d+)?)`: ", report.section("Newly suppressed"))), {"dependabot-alerts", "deploy-keys:8"})
         self.assertNotIn("dependabot-alerts", report.section("Still open"))
         self.assertIn("`dependabot-alerts`", self.checkup(dict.fromkeys(GOOD, NOT_FOUND)).section("Suppressed"))
-        self.publish({settings.IGNORE_LIST: ""})
+        self.publish({ignore_list.IGNORE_LIST: ""})
         self.assertIn("`dependabot-alerts`", self.checkup({**GOOD, **OFF}).section("Still open"))
 
     def test_says_what_it_did_not_use_without_repeating_it(self):
-        self.publish({settings.IGNORE_LIST: "no-such-setting\ndeploy-keys\nwebhooks:9\nforce-push\n"})
+        self.publish({ignore_list.IGNORE_LIST: "no-such-setting\ndeploy-keys\nwebhooks:9\nforce-push\n"})
         report = self.checkup({**GOOD, PROTECTION: NOT_FOUND})
         self.assertIn("2 line(s) of", report.section("Checked"))
         self.assertIn("hide nothing now: `webhooks:9`", report.section("Checked"))

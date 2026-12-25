@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 CHECKUP = Path(__file__).resolve().parent.parent / "scripts" / "checkup.py"
-TOOLS = ("git", "gh", "osv-scanner", "zizmor", "gitleaks")
+TOOLS = ("git", "gh", "osv-scanner", "zizmor", "gitleaks", "curl")
 
 VULNERABLE_CRATE = """\
 version = 3

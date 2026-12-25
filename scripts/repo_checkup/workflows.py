@@ -40,7 +40,7 @@ OFFLINE_ONLY = (
 )
 
 
-def run(source, folder):
+def run(source, folder, earlier=()):
     units = {}
     for path in sorted(source.entries):
         if FILES.search(path) and not source.is_submodule(path):

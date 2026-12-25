@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import secrets
@@ -8,7 +7,8 @@ from collections import namedtuple
 
 from . import tools
 from .gitleaks import GUESS, MISSING_TOOL, NAME_HIDDEN, OWN_GIT_SETTINGS_OFF, TOOL, names_that_hold_a_secret, planted_line, scan
-from .model import PLACES_SHOWN, UNNAMED, Finding, Unit, listed, plain
+from .model import PLACES_SHOWN, UNNAMED, Finding, Unit, digest, listed, plain
+from .source import NO_ANSWER, PARTIAL, SHALLOW, refs_missing
 
 CHECK = "secrets"
 TITLE = "Secrets in the git history"
@@ -27,24 +27,20 @@ KEY_ENDS = re.compile(rb"(?i)KEY(?: BLOCK)?-----")
 # A quoted key with a backslash can spell `path` in a way that the first half does not see.
 READS_ANOTHER_FILE = re.compile(r"""(?i)(?<![\w-])["']?(?:path|url)["']?\s*=|["'][^"'\n]*\\[^"'\n]*["']\s*=""")
 
-SHALLOW = "this clone is shallow, so older commits are missing; run `git fetch --unshallow origin` and check again"
-PARTIAL = "this clone leaves out file contents (a partial clone); check a full clone instead"
 UNREADABLE = "git or gitleaks failed or ran out of time, so it was not read to the end (git must be 2.36 or later)"
 BACKSLASH = "a file name in it ends with a backslash, and gitleaks skips such a file without saying so"
 TOO_OLD = "a commit in it is dated 1970, so the checkup cannot tell whether gitleaks read to the end"
-NO_ANSWER = "the remote did not answer, so its tags and newer commits were not looked at"
 
 WHY_NOT_RECHECKED = "A secret can also be listed here because its commit is no longer on any branch or tag. GitHub can still show such a commit."
 WHY_GONE = "A commit never changes, so a secret is listed here because gitleaks or git changed, not because it was fixed."
-MANY = GUESS
 
 Version = namedtuple("Version", "commit path blob before is_merge")
 
 
-def run(source, folder):
+def run(source, folder, earlier=()):
     lines, note = source.lines(IGNORE_LIST)
     notes = [note]
-    unit = Unit(CHECK, CHECK, HISTORY, ignored=set(map(_digest, lines)), note="not read")
+    unit = Unit(CHECK, CHECK, HISTORY, ignored=set(map(digest, lines)), note="not read")
     if not tools.find(TOOL):
         return [unit.not_checked(MISSING_TOOL)], []
     if source.is_shallow():
@@ -66,8 +62,7 @@ def run(source, folder):
 
 def _unreached(source, history):
     if history.missing:
-        command = "git fetch origin '+refs/heads/*:refs/remotes/origin/*' --tags"
-        return f"the remote has {history.missing} branch(es) or tag(s) that this clone does not have; run `{command}` and check again"
+        return refs_missing(history.missing)
     return NO_ANSWER if source.remote_tips is None else ""
 
 
@@ -260,7 +255,7 @@ def _findings(unit, hits, shown, secret_names):
     for hit in hits:
         # Never change this form: it is gitleaks' own, and people copy it from the report into `.gitleaksignore`.
         everywhere = f"{hit.file}:{hit.rule}:{hit.line}"
-        keys, ignore_keys = [_digest(f"{hit.commit}:{everywhere}")], [_digest(everywhere)]
+        keys, ignore_keys = [digest(f"{hit.commit}:{everywhere}")], [digest(everywhere)]
         ignored = not unit.ignored.isdisjoint(keys + ignore_keys)
         name = NAME_HIDDEN if hit.file in secret_names else hit.file
         findings.append(Finding(
@@ -270,6 +265,10 @@ def _findings(unit, hits, shown, secret_names):
             suppressed=ignored or (hit.commit, hit.file, hit.line) not in places,
         ))
     return findings
+
+
+def many(subject):
+    return subject == GUESS
 
 
 def same_row(finding):
@@ -282,8 +281,3 @@ def row(group):
 
 def coverage(units):
     return units[0].note
-
-
-def _digest(text):
-    # Never save the name itself for this: it can hold a secret.
-    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
