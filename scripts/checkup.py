@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import tempfile
-import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -11,7 +11,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from repo_checkup import dependencies, history, published, report, settings, store, tools, workflows  # noqa: E402
-from repo_checkup.model import SetupError, compare  # noqa: E402
+from repo_checkup.model import SetupError, compare, place_of  # noqa: E402
 from repo_checkup.source import Source  # noqa: E402
 
 CHECKS = (dependencies, workflows, history, published, settings)
@@ -19,7 +19,7 @@ CHECKS = (dependencies, workflows, history, published, settings)
 
 def main():
     parser = argparse.ArgumentParser(prog="checkup", description="Check the security of your own repository and compare with the last checkup.")
-    parser.add_argument("--repo", default=".", metavar="PATH", help="a folder inside the repository (default: the current folder)")
+    parser.add_argument("--repo", default=".", type=os.path.expanduser, metavar="PATH", help="a folder inside the repository (default: the current folder)")
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
@@ -28,13 +28,7 @@ def main():
         print(f"No checkup was made. {error}", file=sys.stderr)
         return 2
     except Exception as error:
-        # Never print the message or the traceback: they can quote a file that holds a secret.
-        place = traceback.extract_tb(error.__traceback__)[-1]
-        print(
-            f"No checkup was made: internal error ({type(error).__name__} at {Path(place.filename).name}:{place.lineno})."
-            " The last result was not changed.",
-            file=sys.stderr,
-        )
+        print(f"No checkup was made: internal error ({place_of(error)}). The last result was not changed.", file=sys.stderr)
         return 3
 
 
@@ -62,6 +56,15 @@ def checkup(repo_path):
     except OSError:
         print("\nThis result could not be saved, so the next checkup will compare with an older one.", file=sys.stderr)
         return 3
+    try:
+        store.remember(source.common_dir, source.root)
+    except Exception as error:
+        # Never let this end the checkup as a failure: the report is out and the result is saved.
+        print(
+            f"\nThis result is saved, but the repository could not be put on the list for reminders ({place_of(error)})."
+            " Start Claude Code in the repository once to try again.",
+            file=sys.stderr,
+        )
     return 0
 
 

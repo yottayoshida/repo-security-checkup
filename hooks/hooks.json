@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh",
+            "args": ["-c", "cd \"$HOME\" && exec python3 -I \"$0\"", "${CLAUDE_PLUGIN_ROOT}/scripts/reminder.py"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,6 +1,7 @@
 ---
 name: repo-security-checkup
 description: Run a repeatable security checkup of the user's own repository (known-vulnerable dependencies, risky GitHub Actions, keys or tokens in the git history, mistakes in its published npm, crates.io and PyPI packages, and risky settings on GitHub) and compare it with the last checkup. Use when a maintainer asks to check their repository's security, asks what changed since the last checkup, or asks whether earlier problems are fixed. Not for vulnerabilities in the project's own code, and not for repositories the user does not maintain.
+argument-hint: "[folder]"
 allowed-tools: Bash(python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/checkup.py")
 ---
 
@@ -14,11 +15,11 @@ A script does the checking, decides what is new, still open or no longer found, 
 python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/checkup.py"
 ```
 
-Run it from inside the repository. For another one, add `--repo <path>`; the user is then asked to allow it. The first run downloads lists of known vulnerabilities (up to a few hundred megabytes for npm), so allow it ten minutes, and run it in the background if that is not enough.
+Run it from inside the repository. For another one, such as a folder that the user gives with the command or copies from a reminder, add `--repo '<path>'`; the user is then asked to allow it. Write the path out in full, without `~`, and always in single quotes: a folder name can hold spaces, or characters that the shell would run. Write a `'` inside the name as `'\''`. From then on everything on this page is about that folder, not the current one: use `git -C '<path>'` for git, and read and change files only there. The first run downloads lists of known vulnerabilities (up to a few hundred megabytes for npm), so allow it ten minutes, and run it in the background if that is not enough.
 
 It looks at the default branch as this clone last fetched it, not at the files being edited. If the report says the remote has other commits, run `git fetch origin` and run the checkup once more.
 
-If it prints `No checkup was made`, pass on the reason and stop. Never delete or edit its saved result to get past an error.
+If it says that the repository could not be put on the list for reminders, pass that on: the checkup itself is fine. If it prints `No checkup was made`, pass on the reason and stop. Never delete or edit its saved result to get past an error.
 
 ## Tell the user
 

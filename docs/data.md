@@ -15,10 +15,18 @@
 
 The last result is saved in `.git/repo-security-checkup/`, readable only by you. It holds what the report holds. It is never committed or pushed, it is shared by all worktrees of the clone, and it disappears with the clone.
 
+The folder of every repository that you checked is listed in `~/.local/state/repo-security-checkup/`, so that the [reminder](report.md#reminders) can find it. The list holds nothing but those folders. It stays when you delete a clone or remove the plugin. You can delete it at any time; a repository is listed again after its next checkup, or when you start Claude Code in it.
+
 Two of the tools also keep files of their own outside the repository: osv-scanner its vulnerability lists, zizmor its answers from GitHub.
 
 While the checkup runs, the tools work in a temporary folder that only you can read. If you kill it, that folder can stay behind.
 
 If you build container images with `COPY . .`, keep `.git` in `.dockerignore`.
 
-To start over, move that folder away.
+To start over, move the folder `.git/repo-security-checkup/` away.
+
+## What runs on its own
+
+When you start or resume a session, one script of this plugin runs. It reads the list of folders and the date of each last result, and asks git which repository the current folder, and sometimes a folder on the list, belongs to. If that repository has a last result but is not on the list, the script adds it. It asks nothing on the network. The reminder is shown to you and is not sent to Claude.
+
+A checkup never starts on its own.

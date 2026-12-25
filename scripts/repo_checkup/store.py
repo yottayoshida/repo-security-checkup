@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
 
-from .model import Finding, SetupError
+from .model import Finding, SetupError, digest, read_json
 
 FORMAT = 1
 FOLDER = "repo-security-checkup"
@@ -15,14 +18,15 @@ FILE = "last.json"
 def load(common_dir):
     path = common_dir / FOLDER / FILE
     try:
-        text = path.read_text("utf-8")
-    except FileNotFoundError:
+        # Never open a pipe or a device: reading it would not end.
+        text = path.read_text("utf-8") if stat.S_ISREG(path.stat().st_mode) else ""
+    except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, UnicodeDecodeError):
         text = ""
     try:
-        data = json.loads(text)
-        if data["format"] != FORMAT:
+        data = read_json(text)
+        if not (data["format"] == FORMAT and data["commit"] and isinstance(data["tools"], dict) and datetime.fromisoformat(data["at"]).tzinfo):
             raise ValueError
         data["findings"] = [Finding(**item) for item in data["findings"]]
         return data
@@ -32,14 +36,41 @@ def load(common_dir):
 
 
 def save(common_dir, data, findings):
-    folder = common_dir / FOLDER
-    folder.mkdir(mode=0o700, exist_ok=True)
-    body = json.dumps({"format": FORMAT, **data, "findings": [asdict(f) for f in findings]}, indent=1)
+    _write(common_dir / FOLDER, FILE, json.dumps({"format": FORMAT, **data, "findings": [asdict(f) for f in findings]}, indent=1))
+
+
+def remember(common_dir, folder):
+    # Never keep all clones in one file: when two checkups end together, one would write the list without the other.
+    _write(_list(), digest(ascii(str(common_dir))), json.dumps([str(common_dir), str(folder)]))
+
+
+def clones():
+    try:
+        entries = sorted(_list().iterdir())
+    except FileNotFoundError:
+        return
+    for entry in entries:
+        try:
+            common_dir, folder = map(Path, read_json(entry.read_text("utf-8")))
+        except (OSError, ValueError, TypeError):
+            continue
+        yield common_dir, folder
+
+
+def _list():
+    # Never look at XDG_STATE_HOME: the shell of a checkup and the hook of a session can have different environments,
+    # and the hook would then find an empty list and stay silent.
+    state = os.environ.get("REPO_SECURITY_CHECKUP_TEST_STATE") or Path.home() / ".local" / "state"
+    return Path(state) / FOLDER / "clones"
+
+
+def _write(folder, name, body):
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=folder, prefix=".new-")
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as file:
             file.write(body)
-        os.replace(temporary, folder / FILE)
+        os.replace(temporary, folder / name)
     except BaseException:
         os.unlink(temporary)
         raise

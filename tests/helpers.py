@@ -178,7 +178,8 @@ class CheckupTest(unittest.TestCase):
     def check(self, repo=None, code=0, limit=240, **env):
         done = subprocess.run(
             [sys.executable, "-I", str(CHECKUP), "--repo", str(repo or self.repo)],
-            capture_output=True, text=True, env={**os.environ, **env}, cwd=self.box, timeout=limit,
+            capture_output=True, text=True, env={**os.environ, "REPO_SECURITY_CHECKUP_TEST_STATE": str(self.box / ".local" / "state"), **env},
+            cwd=self.box, timeout=limit,
         )
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         path = self.repo / ".git" / "repo-security-checkup" / "last.json"
