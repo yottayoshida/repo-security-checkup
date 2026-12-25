@@ -24,7 +24,7 @@ class Source:
         self.root = self._git_path(repo_path, "--show-toplevel", "This is not a git repository with a working tree.")
         self.common_dir = self._git_path(self.root, "--git-common-dir", "git could not find this repository's data.")
         self.repository = self._repository_name()
-        self.branch, remote_commit = self._default_branch()
+        self.branch, remote_commit, self.remote_tips = self._default_branch()
         ref = f"refs/remotes/origin/{self.branch}"
         found = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
         if found.code != 0:
@@ -54,18 +54,19 @@ class Source:
         return plain("/".join(parts[-2:]))
 
     def _default_branch(self):
-        done = self._git("ls-remote", "--symref", "origin", "HEAD", timeout=30)
+        done = self._git("ls-remote", "--symref", "origin", "HEAD", "refs/heads/*", "refs/tags/*", timeout=30)
         text = done.stdout.decode("utf-8", "replace") if done.code == 0 else ""
         branch = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", text, re.M)
         commit = re.search(r"^([0-9a-f]{40,64})\tHEAD$", text, re.M)
         if branch and commit:
-            return branch.group(1), commit.group(1)
+            tips = re.findall(r"^([0-9a-f]{40,64})\t(refs/.+?)(?:\^\{\})?$", text, re.M)
+            return branch.group(1), commit.group(1), list({ref: tip for tip, ref in tips}.values())
         done = self._git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
         name = done.stdout.decode("utf-8", "replace").strip()
         prefix = "refs/remotes/origin/"
         if done.code != 0 or not name.startswith(prefix):
             raise SetupError("The remote did not answer and this clone does not record its default branch. Check the connection, then try again.")
-        return name[len(prefix):], None
+        return name[len(prefix):], None, None
 
     def _freshness(self, remote_commit):
         unit = Unit(SOURCE, SOURCE, f"latest commit on {plain(self.branch)}")
@@ -89,6 +90,21 @@ class Source:
         if any({"", ".", ".."} & set(path.split("/")) for path in entries):
             raise SetupError("The default branch holds a file whose name points outside the repository.")
         return entries
+
+    def tracked_tips(self):
+        done = self._git("for-each-ref", "--format=%(objectname)", "refs/remotes/origin")
+        if done.code != 0:
+            raise SetupError("git could not list the branches of the remote.")
+        return done.stdout.decode().split()
+
+    def object_format(self):
+        return self._git("rev-parse", "--show-object-format").stdout.decode().strip() or "sha1"
+
+    def is_shallow(self):
+        return self._git("rev-parse", "--is-shallow-repository").stdout.strip() != b"false"
+
+    def is_partial(self):
+        return self._git("config", "--get-regexp", r"^remote\..*\.promisor$").code == 0
 
     def obstacle(self, path):
         mode, _ = self.entries[path]
@@ -114,16 +130,13 @@ class Source:
         paths = list(paths)
         wanted = "".join(self.entries[path][1] + "\n" for path in paths).encode()
         done = self._git("cat-file", "--batch", stdin=wanted)
-        contents, position = {}, 0
-        for path in paths:
-            end = done.stdout.find(b"\n", position)
-            header = done.stdout[position:end].split()
-            if done.code != 0 or end < 0 or len(header) != 3 or header[1] != b"blob":
-                raise SetupError("git could not read a file of the default branch. The clone may be incomplete.")
-            size = int(header[2])
-            contents[path] = done.stdout[end + 1 : end + 1 + size]
-            position = end + 1 + size + 1
-        return contents
+        contents = tools.batch_contents(done.stdout)
+        if done.code != 0 or len(contents) != len(paths):
+            raise SetupError("git could not read a file of the default branch. The clone may be incomplete.")
+        return dict(zip(paths, contents))
+
+    def text(self, path):
+        return self.read([path])[path].decode("utf-8", "replace")
 
     def export(self, paths, folder):
         for path, data in self.read(paths).items():

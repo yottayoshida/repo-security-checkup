@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
@@ -11,7 +13,7 @@ import unittest
 from pathlib import Path
 
 CHECKUP = Path(__file__).resolve().parent.parent / "scripts" / "checkup.py"
-TOOLS = ("git", "gh", "osv-scanner", "zizmor")
+TOOLS = ("git", "gh", "osv-scanner", "zizmor", "gitleaks")
 
 VULNERABLE_CRATE = """\
 version = 3
@@ -33,6 +35,10 @@ jobs:
       - run: echo hello
 """
 SAFE_WORKFLOW = RISKY_WORKFLOW.replace("pull_request_target", "push")
+
+
+def random_text(length):
+    return "".join(random.choice(string.ascii_letters + string.digits) for _ in range(length))
 
 
 def npm_lock(name="app"):
@@ -137,15 +143,37 @@ class CheckupTest(unittest.TestCase):
         self.git("push", "-q", "origin", "HEAD:main")
         self.git("fetch", "-q", "origin")
 
+    def branch(self, name, files, start="main"):
+        self.git("switch", "-q", "-c", name, start)
+        self.write(files)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", name)
+        self.git("push", "-q", "origin", name)
+        self.git("switch", "-q", "main")
+
+    def clone(self, *options):
+        folder = self.box / f"clone-{random_text(6)}"
+        self._git("clone", "-q", *options, f"file://{self.remote}", str(folder))
+        return folder
+
+    def gitleaks(self, repo, *options):
+        report = self.box / f"{random_text(8)}.json"
+        subprocess.run(["gitleaks", "git", str(repo), "--no-banner", "--redact", "-f", "json", "-r", str(report), *options], capture_output=True, cwd=self.box)
+        return {hit["File"] for hit in json.loads(report.read_text("utf-8"))}
+
     def toolbox(self, *without, **stand_ins):
         folder = Path(tempfile.mkdtemp(dir=self.box))
-        for tool in TOOLS:
+        # Never put a link to git or a script that calls it here. When git is a guard that passes calls on to
+        # the next git, the script makes the two call each other forever, and the guard saves the link as its own place.
+        tools = [tool for tool in TOOLS if tool != "git"]
+        for tool in tools:
             if tool.replace("-", "_") in stand_ins:
                 (folder / tool).write_text(stand_ins[tool.replace("-", "_")], "utf-8")
                 (folder / tool).chmod(0o755)
             elif tool not in without:
                 (folder / tool).symlink_to(shutil.which(tool))
-        return f"{folder}{os.pathsep}/usr/bin{os.pathsep}/bin"
+        others = [place for place in os.environ["PATH"].split(os.pathsep) if not any(Path(place, tool).exists() for tool in tools)]
+        return os.pathsep.join([str(folder), *others, "/usr/bin", "/bin"])
 
     def check(self, repo=None, code=0, limit=240, **env):
         done = subprocess.run(

@@ -41,10 +41,10 @@ def run(name, args, *, timeout, pass_env=(), extra_env=None, stdin=None):
     return Result(done.returncode, done.stdout, done.stderr.decode("utf-8", "replace"))
 
 
-def git(args, *, timeout=60, stdin=None):
+def git(args, *, timeout=60, stdin=None, extra_env=None):
     # Never use a bare repository that is committed inside a repository: its settings can name a program to run.
     args = ["-c", "safe.bareRepository=explicit", *args]
-    return run("git", args, timeout=timeout, pass_env=GIT_ENV, extra_env={"GIT_TERMINAL_PROMPT": "0"}, stdin=stdin)
+    return run("git", args, timeout=timeout, pass_env=GIT_ENV, extra_env={"GIT_TERMINAL_PROMPT": "0", **(extra_env or {})}, stdin=stdin)
 
 
 def github_token():
@@ -55,6 +55,21 @@ def github_token():
     return done.stdout.decode("utf-8", "replace").strip() or None if done.code == 0 else None
 
 
+def batch_contents(output):
+    contents, position = [], 0
+    while position < len(output):
+        end = output.find(b"\n", position)
+        header = output[position:end].split()
+        if end < 0 or len(header) != 3 or header[1] != b"blob":
+            break
+        size = int(header[2])
+        contents.append(output[end + 1 : end + 1 + size])
+        position = end + 1 + size + 1
+    return contents
+
+
 def version(name):
+    if not find(name):
+        return None
     found = re.search(r"\d+\.\d+(\.\d+)?", run(name, ["--version"], timeout=20).stdout.decode("utf-8", "replace"))
-    return found.group(0) if found else None
+    return found.group(0) if found else "unknown version"

@@ -4,14 +4,17 @@
 
 - osv-scanner downloads whole vulnerability lists from Google's OSV storage and compares them locally. The names of your packages are not sent.
 - zizmor asks GitHub about the actions your workflows use, with your GitHub sign-in (`GH_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`). The token is given to zizmor only.
-- git asks your remote which commit is the latest.
-- Claude reads the report, so its text becomes part of your conversation. The report holds file names, package names, job names and line numbers, not the contents of your files. When Claude then opens files of the repository to explain or fix a problem, their contents become part of the conversation too.
+- git asks your remote for its branches and tags.
+- gitleaks works on your computer only. It is told to leave out the value of every key it finds, and nobody tests whether a key still works.
+- Claude reads the report, so its text becomes part of your conversation. The report holds file names, package names, job names, commits and line numbers, not the contents of your files. For a key, that means the place and the kind, never the value. If the file that holds it has a name that looks like a key itself, the name is left out. Other names are shown as they are. When Claude then opens files of the repository to explain or fix a problem, their contents become part of the conversation too.
 
 ## What is saved
 
 The last result is saved in `.git/repo-security-checkup/`, readable only by you. It holds what the report holds. It is never committed or pushed, it is shared by all worktrees of the clone, and it disappears with the clone.
 
-The two tools also keep files of their own outside the repository: osv-scanner its vulnerability lists, zizmor its answers from GitHub.
+Two of the tools also keep files of their own outside the repository: osv-scanner its vulnerability lists, zizmor its answers from GitHub.
+
+While the checkup runs, the tools work in a temporary folder that only you can read. If you kill it, that folder can stay behind.
 
 If you build container images with `COPY . .`, keep `.git` in `.dockerignore`.
 

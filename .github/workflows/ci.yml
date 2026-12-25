@@ -26,31 +26,43 @@ jobs:
             python: "3.9"
             osv_file: osv-scanner_linux_amd64
             osv_sha256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+            gitleaks_file: gitleaks_8.30.1_linux_x64.tar.gz
+            gitleaks_sha256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
           - os: ubuntu-latest
             python: "3.14"
             osv_file: osv-scanner_linux_amd64
             osv_sha256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+            gitleaks_file: gitleaks_8.30.1_linux_x64.tar.gz
+            gitleaks_sha256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
           - os: macos-latest
             python: "3.14"
             osv_file: osv-scanner_darwin_arm64
             osv_sha256: 93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5
+            gitleaks_file: gitleaks_8.30.1_darwin_arm64.tar.gz
+            gitleaks_sha256: b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
     env:
       OSV_VERSION: v2.8.1
       ZIZMOR_VERSION: 1.33.1
+      GITLEAKS_VERSION: v8.30.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install osv-scanner and zizmor
+      - name: Install osv-scanner, zizmor and gitleaks
         env:
           GH_TOKEN: ${{ github.token }}
           OSV_FILE: ${{ matrix.osv_file }}
           OSV_SHA256: ${{ matrix.osv_sha256 }}
+          GITLEAKS_FILE: ${{ matrix.gitleaks_file }}
+          GITLEAKS_SHA256: ${{ matrix.gitleaks_sha256 }}
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           gh release download "$OSV_VERSION" -R google/osv-scanner -p "$OSV_FILE" -O "$RUNNER_TEMP/bin/osv-scanner"
           echo "$OSV_SHA256  $RUNNER_TEMP/bin/osv-scanner" | shasum -a 256 -c -
           chmod +x "$RUNNER_TEMP/bin/osv-scanner"
+          gh release download "$GITLEAKS_VERSION" -R gitleaks/gitleaks -p "$GITLEAKS_FILE" -O "$RUNNER_TEMP/gitleaks.tar.gz"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           pipx install "zizmor==$ZIZMOR_VERSION"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

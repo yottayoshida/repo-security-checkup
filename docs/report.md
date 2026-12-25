@@ -7,8 +7,7 @@
 | **Act now** | A problem rated high or critical is open |
 | **Review** | Other problems are open, including those without a rating |
 | **Incomplete** | Nothing is open in what was checked, but something could not be checked, or an earlier problem could not be rechecked because its file could not be read or is gone |
-| **Clear** | Everything the plugin recognises was checked, and nothing is open |
-| **Nothing to check** | The default branch holds no dependency file or workflow that the plugin recognises, or only project files that declare no dependencies |
+| **Clear** | Everything the plugin recognises was checked, and nothing is open. Under **Checked** you see what that was, also when there were no dependency files or workflows |
 
 The line next to the result counts what is open, what was not checked and what was suppressed, whatever the result is.
 
@@ -18,21 +17,44 @@ The line next to the result counts what is open, what was not checked and what w
 |---|---|
 | New | Not in the last checkup |
 | Still open | Also in the last checkup, including problems that moved to another file |
-| Not rechecked | Found earlier, but this run could not confirm that it is fixed. It stays open |
+| Not rechecked | Found earlier, but this run could not confirm that it is fixed. It stays open. A key can also be listed here because its commit is no longer on any branch or tag |
 | File gone | Found earlier in a file that is no longer among the files the plugin checks. It stays open, because the file may only have been renamed |
-| No longer found | Found earlier; this run looked at the same file again and did not find it |
-| Newly suppressed | Hidden by your own `osv-scanner.toml`, `zizmor.yml` or ignore comments, and not listed as suppressed before |
+| No longer found | Found earlier; this run looked at the same file or commit again and did not find it. For a key this only means that the tools changed, because a commit never changes |
+| Newly suppressed | Hidden by your own settings, lists or comments for osv-scanner, zizmor or gitleaks, and not listed as suppressed before |
 | Suppressed | Hidden the same way, and already listed as suppressed in the last checkup |
-| Not checked | Files that could not be checked, or only in part, with the reason |
-| Checked | The files that were fully checked, and with which version of each tool |
+| Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read |
+| Checked | The files that were fully checked, the number of commits that were read, and the version of each tool |
 
 ## When you removed a file on purpose
 
 The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move the folder `.git/repo-security-checkup/` away. The next checkup is then a first one. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it.
 
+## When a key was found
+
+A key in the history cannot be fixed by deleting it: everyone who has the history has the key. GitHub can also show a commit after its branch is gone.
+
+1. **Revoke it** where it was issued, and make a new one. Check there whether someone used it.
+2. **Then put its line on the ignore list.** The report gives each key as `commit:file:rule:line`. Copy that line into `.gitleaksignore` on your default branch. The key moves to **Newly suppressed**. This also works when the commit is no longer on any branch.
+
+Do not do it in the other order: in a public repository, that list shows where the keys are.
+
+If the report hides the file name because it looks like a key itself, or shows `?` or `…` for a part of it, the line does not work. Then exclude the commit in `.gitleaks.toml` instead, with `commits` under `[[allowlists]]`.
+
+When gitleaks is wrong about many places, such as test data, exclude the folder in `.gitleaks.toml`. Such lines survive a rebase, which changes every commit id:
+
+```toml
+[extend]
+useDefault = true
+
+[[allowlists]]
+paths = ['''^tests/golden/''']
+```
+
+Without `useDefault = true` the file is not used, because it would switch off all the usual rules. It is not used either when it sets `path` or `url`, or when it hides every GitHub token, because the plugin plants one to see that gitleaks works. The report says so.
+
 ## Living with a problem
 
-Use the settings of the tool that found it, with a written reason: `osv-scanner.toml` beside the lockfile ([format](https://google.github.io/osv-scanner/configuration/)), or `zizmor.yml` or a `# zizmor: ignore[rule]` comment ([format](https://docs.zizmor.sh/usage/#ignoring-results)). The problem then moves to **Newly suppressed**, and from the next checkup on to **Suppressed**. It is still counted, and it no longer affects the result.
+For a dependency or a workflow, use the settings of the tool that found it, with a written reason: `osv-scanner.toml` beside the lockfile ([format](https://google.github.io/osv-scanner/configuration/)), or `zizmor.yml` or a `# zizmor: ignore[rule]` comment ([format](https://docs.zizmor.sh/usage/#ignoring-results)). The problem then moves to **Newly suppressed**, and from the next checkup on to **Suppressed**. It is still counted, and it no longer affects the result.
 
 ## Limits of the comparison
 
