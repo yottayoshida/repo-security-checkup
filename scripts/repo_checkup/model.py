@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 SOURCE = "source"
@@ -26,6 +27,8 @@ class Unit:
     reason: str = ""
     missed: set = field(default_factory=set)
     seen: set = field(default_factory=set)
+    ignored: set = field(default_factory=set)
+    note: str = ""
 
     @property
     def checked(self):
@@ -36,9 +39,9 @@ class Unit:
         return self
 
     def covers(self, part):
-        if self.checked:
-            return True
-        if not self.missed or part in self.missed:
+        if not self.missed:
+            return self.checked
+        if part in self.missed:
             return False
         return part in self.seen or UNNAMED not in self.missed
 
@@ -54,6 +57,8 @@ class Finding:
     place: str
     keys: list
     loose_keys: list = field(default_factory=list)
+    ignore_keys: list = field(default_factory=list)
+    ignored: bool = False
     detail: str = ""
     link: str = ""
     suppressed: bool = False
@@ -81,17 +86,20 @@ class Comparison:
 
 def compare(previous, units, findings, today):
     here = {(u.check, u.name): u for u in units}
-    left = list(previous)
+    left = dict(enumerate(previous))
     matched = {}
 
     def match(attribute, allowed):
+        by_key = defaultdict(list)
+        for number, old in left.items():
+            for key in getattr(old, attribute):
+                by_key[old.check, key].append(number)
         for finding in findings:
-            wanted = set(getattr(finding, attribute))
-            for old in left if id(finding) not in matched else ():
-                if old.check == finding.check and allowed(old, finding) and wanted & set(getattr(old, attribute)):
-                    left.remove(old)
-                    matched[id(finding)] = old
-                    break
+            if id(finding) not in matched:
+                alike = {number for key in getattr(finding, attribute) for number in by_key[finding.check, key] if number in left}
+                first = min((number for number in alike if allowed(left[number], finding)), default=None)
+                if first is not None:
+                    matched[id(finding)] = left.pop(first)
 
     def same_file(old, finding):
         return old.unit == finding.unit
@@ -116,14 +124,17 @@ def compare(previous, units, findings, today):
         else:
             result.new.append(finding)
 
-    for old in left:
+    for old in left.values():
         unit = here.get((old.check, old.unit))
         old.file_gone = unit is None
         if unit and unit.covers(old.part):
             if not old.suppressed:
                 result.gone.append(old)
-        elif old.suppressed:
-            result.suppressed.append(old)
+            continue
+        ignored = unit is not None and not unit.ignored.isdisjoint(old.keys + old.ignore_keys)
+        before, old.suppressed, old.ignored = old.suppressed, ignored or (old.suppressed and not old.ignored), ignored
+        if old.suppressed:
+            (result.suppressed if before else result.newly_suppressed).append(old)
         else:
             (result.not_rechecked if unit else result.file_gone).append(old)
     return result
@@ -136,6 +147,4 @@ def verdict(comparison, units):
         return "Review"
     if comparison.not_rechecked or comparison.file_gone or any(not u.checked for u in units):
         return "Incomplete"
-    if all(unit.check == SOURCE for unit in units):
-        return "Nothing to check"
     return "Clear"

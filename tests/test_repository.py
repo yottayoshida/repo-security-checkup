@@ -3,14 +3,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import random
 import stat
-import string
 import sys
 import unittest
 from unittest import mock
 
-from helpers import CHECKUP, FIXED_CRATE, NPM_MANIFEST, RISKY_WORKFLOW, VULNERABLE_CRATE, CheckupTest, npm_lock
+from helpers import CHECKUP, FIXED_CRATE, NPM_MANIFEST, RISKY_WORKFLOW, VULNERABLE_CRATE, CheckupTest, npm_lock, random_text
 
 sys.path.insert(0, str(CHECKUP.parent))
 
@@ -56,12 +54,13 @@ class WhatIsLookedAt(CheckupTest):
         self.assertEqual(report.verdict, "Incomplete")
 
 
-class ARepositoryWithNothingToCheck(CheckupTest):
-    def test_is_not_called_clear(self):
+class ARepositoryWithoutDependenciesOrWorkflows(CheckupTest):
+    def test_is_said_to_have_none(self):
         self.publish({"README.md": "x", "package.json": '{"name": "x"}'})
-        report = self.check()
-        self.assertEqual(report.verdict, "Nothing to check")
-        self.assertIn("Dependencies: nothing to check", report.section("Checked"))
+        checked = self.check().section("Checked")
+        self.assertIn("Dependencies: nothing to check", checked)
+        self.assertIn("GitHub Actions: nothing to check", checked)
+        self.assertRegex(checked, r"Secrets in the git history \(gitleaks .+\): commits read: 1\b")
 
 
 class NoCheckupIsMade(CheckupTest):
@@ -100,7 +99,7 @@ class TheSavedResult(CheckupTest):
 
 class SecretsInTheRepository(CheckupTest):
     def test_never_reach_the_report_or_the_saved_result(self):
-        secret = "ghp_" + "".join(random.choice(string.ascii_letters + string.digits) for _ in range(36))
+        secret = "ghp_" + random_text(36)
         lock = json.loads(npm_lock())
         lock["packages"]["node_modules/lp"] = {"version": "1.0.0", "resolved": f"git+https://user:{secret}@github.com/x/lp.git#abc"}
         workflow = RISKY_WORKFLOW.replace("run: echo hello", f"run: curl -u {secret} ${{{{ github.event.pull_request.title }}}}")
@@ -123,7 +122,7 @@ class ToolsAreStarted(CheckupTest):
         note = self.box / "seen.txt"
         spy = f'#!/bin/sh\npwd >> "{note}"\nls -A >> "{note}"\nenv >> "{note}"\nexit 1\n'
         self.publish({"Cargo.lock": VULNERABLE_CRATE, ".github/workflows/ci.yml": RISKY_WORKFLOW})
-        self.check(PATH=self.toolbox(osv_scanner=spy, zizmor=spy), GH_TOKEN="", GITHUB_TOKEN="", AWS_SECRET_ACCESS_KEY="hidden-value", RUSTC_WRAPPER="x")
+        self.check(PATH=self.toolbox(osv_scanner=spy, zizmor=spy, gitleaks=spy), GH_TOKEN="", GITHUB_TOKEN="", AWS_SECRET_ACCESS_KEY="hidden-value", RUSTC_WRAPPER="x")
         seen = note.read_text("utf-8")
         self.assertIn("repo-checkup-cwd-", seen)
         self.assertNotIn(str(self.repo), seen)

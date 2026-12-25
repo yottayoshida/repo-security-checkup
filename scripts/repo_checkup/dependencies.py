@@ -140,7 +140,7 @@ def _follow_includes(source, locks, texts):
         for target in _requirements(path, texts[path]).includes:
             if target in files and target not in locks:
                 locks[target] = Unit(CHECK, "python", target)
-                texts[target] = _text(source.read([target])[target])
+                texts[target] = source.text(target)
                 waiting.append(target)
 
 

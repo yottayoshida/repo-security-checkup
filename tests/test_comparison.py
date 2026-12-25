@@ -126,12 +126,6 @@ class TheResultLine(unittest.TestCase):
         self.assertEqual(self.verdict([unit("a")]), "Clear")
         self.assertEqual(self.verdict([unit("a"), unit("b", reason="broken")]), "Incomplete")
 
-    def test_says_so_when_there_was_nothing_to_check(self):
-        source = Unit("source", "source", "latest commit on main")
-        self.assertEqual(self.verdict([source]), "Nothing to check")
-        self.assertEqual(self.verdict([source, unit("a")]), "Clear")
-        self.assertEqual(self.verdict([source.not_checked("old")]), "Incomplete")
-
     def test_act_now_for_high_and_critical_only(self):
         for severity, expected in (("critical", "Act now"), ("high", "Act now"), ("unknown", "Review"), ("medium", "Review"), ("low", "Review")):
             self.assertEqual(self.verdict([unit("package-lock.json")], [finding(severity=severity)]), expected)

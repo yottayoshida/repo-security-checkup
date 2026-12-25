@@ -8,6 +8,6 @@ Report these privately, not in a public issue:
 
 Use [private vulnerability reporting](https://github.com/yottayoshida/repo-security-checkup/security/advisories/new) and include a small repository, made from invented data, that shows the problem.
 
-A vulnerability in osv-scanner, zizmor or Claude Code belongs to that project. Anything else, such as a file format that is not recognised, is a normal issue.
+A vulnerability in osv-scanner, zizmor, gitleaks or Claude Code belongs to that project. Anything else, such as a file format that is not recognised, is a normal issue.
 
 This project is maintained by one person. There is no response deadline; reports are answered as time allows.
