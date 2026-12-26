@@ -115,8 +115,8 @@ class CheckupTest(unittest.TestCase):
         self.git("remote", "add", "origin", str(self.remote))
 
     def _git(self, *args, stdin=b""):
-        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "protocol.file.allow=always"]
-        return subprocess.run(["git", *identity, *args], check=True, capture_output=True, input=stdin).stdout.decode().strip()
+        settings = ("user.name=t", "user.email=t@example.com", "commit.gpgsign=false", "protocol.file.allow=always", f"core.excludesFile={os.devnull}")
+        return subprocess.run(["git", *(word for setting in settings for word in ("-c", setting)), *args], check=True, capture_output=True, input=stdin).stdout.decode().strip()
 
     def git(self, *args, stdin=b""):
         return self._git("-C", str(self.repo), *args, stdin=stdin)

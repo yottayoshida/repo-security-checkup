@@ -1,7 +1,7 @@
 {
   "name": "repo-security-checkup",
   "version": "0.1.0",
-  "description": "A regular security checkup for your own repository, with a reminder: known-vulnerable dependencies, risky GitHub Actions, secrets in the git history, mistakes in published packages and risky settings on GitHub, compared with the last checkup, with everything it could not check listed.",
+  "description": "A regular security checkup for your own repository, with a reminder: known-vulnerable dependencies, risky GitHub Actions, risky files for AI coding tools, secrets in the git history, mistakes in published packages and risky settings on GitHub, compared with the last checkup, with everything it could not check listed.",
   "license": "MIT OR Apache-2.0",
   "author": {
     "name": "Iori Yoshida",

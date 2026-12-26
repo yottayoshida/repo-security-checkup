@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import unittest
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -279,7 +280,9 @@ class AskingARegistry(PublishedTest):
         self.crate("late", files={"src/lib.rs": "code", ".env": "mine"})
         self.look()
         self.publish({"Cargo.toml": named("top"), "vendor/a/Cargo.toml": named("deep")})
-        self.assertEqual([address.rpartition("/")[2] for address in self.look().asked if "/api/v1/crates/" in address], ["late", "top", "deep"])
+        with mock.patch.object(published, "ThreadPoolExecutor", lambda _: ThreadPoolExecutor(1)):
+            asked = self.look().asked
+        self.assertEqual([address.rpartition("/")[2] for address in asked if "/api/v1/crates/" in address], ["late", "top", "deep"])
 
     def test_never_goes_to_a_host_that_an_answer_names(self):
         self.publish({"package.json": PACKAGE})

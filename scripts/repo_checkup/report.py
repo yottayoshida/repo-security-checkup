@@ -5,7 +5,7 @@ from .model import SEVERITIES, listed, plain, verdict
 NEVER_CHECKED = (
     "Vulnerabilities in your own code. Anthropic's Claude Security plugin looks for those (`/claude-security`).",
     "Apart from GitHub Actions, what your code and your dependencies do when they are installed or run, such as install scripts. None of it is run, and a malicious package is found only if the lists of known vulnerabilities name it.",
-    "Whether files for AI coding tools, such as hooks, skills, `CLAUDE.md` and `.mcp.json`, give those tools risky permissions or instructions. The plugin looks for keys and tokens in them, but does not judge what they say.",
+    "What the words in files for AI coding tools ask a model to do, commands inside the text of a skill, and the scripts, programs and containers that hooks and MCP servers start. Also not a file that is downloaded first and run later, and the hooks and servers of tools other than Claude Code, except `.cursor/mcp.json`.",
     "Known vulnerabilities in a language itself, such as Go's standard library, Python or Node.js, and dependency files with a name that the plugin does not know.",
     "Secrets in pull requests, in commit messages, and in the files that gitleaks skips, such as images and lockfiles.",
     "Other versions of your published packages than the one people get by default, packages at other registries, container images and release files. Also not whether somebody else published a version of your package.",
@@ -121,7 +121,8 @@ def _coverage(check, units, versions):
         words = check.coverage(mine)
     else:
         words = _counted(check, mine) if hasattr(check, "COUNTED") else _files(mine)
-    return f"- {check.TITLE} ({check.TOOL} {versions[check.TOOL] or 'not installed'}): {words}"
+    tool = f" ({check.TOOL} {versions[check.TOOL] or 'not installed'})" if check.TOOL else ""
+    return f"- {check.TITLE}{tool}: {words}"
 
 
 def _files(units):
