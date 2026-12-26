@@ -25,6 +25,7 @@ NAMES = {
     "pypi": re.compile(r"[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?"),
 }
 
+LONGEST_NAME = 214
 REGISTRY = "|".join(map(re.escape, NAMES))
 
 Manifest = namedtuple("Manifest", "registry path name text left_out unread", defaults=("", "", "", ""))
@@ -63,7 +64,7 @@ def _read(source, registry, path, texts):
         return Manifest(registry, path, unread=UNREADABLE)
     if said is None:
         return None
-    if not NAMES[registry].fullmatch(said.name) or len(said.name) > 214:
+    if not NAMES[registry].fullmatch(said.name) or len(said.name) > LONGEST_NAME:
         return Manifest(registry, path, left_out=NOT_A_NAME)
     return Manifest(
         registry, path, python_name(said.name) if registry == "pypi" else said.name, text,

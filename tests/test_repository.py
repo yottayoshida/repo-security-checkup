@@ -95,7 +95,7 @@ class NoCheckupIsMade(CheckupTest):
         path = self.repo / ".git" / "repo-security-checkup" / "last.json"
         whole = json.loads(path.read_text("utf-8"))
         without = [json.dumps({name: value for name, value in whole.items() if name != left_out}) for left_out in ("at", "commit", "tools", "findings")]
-        for damaged in ("{", "[" * 100_000, '{"format": 99, "findings": []}', json.dumps({**whole, "tools": ["git"]}), *without):
+        for damaged in ("{", "[" * 100_000, '{"format": 99, "findings": []}', json.dumps({**whole, "tools": ["git"]}), json.dumps({**whole, "scripts": "sharp"}), json.dumps({**whole, "scripts": [1]}), *without):
             path.write_text(damaged, "utf-8")
             report = self.check(code=2)
             self.assertIn("could not be read", report.errors)

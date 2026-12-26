@@ -2,7 +2,7 @@
 
 A Claude Code plugin that checks your own repository for security problems, and tells you what changed since the last checkup.
 
-A repository can become unsafe without a new commit, when someone finds a vulnerability in a package you already use. Other problems are easy to miss: a key in an old commit, a private file in a published package, or a GitHub setting such as secret scanning that is off. One command looks for all of these. It also lists what it could not check, and why. You start each checkup yourself, and after 30 days you get a reminder.
+A repository can become unsafe without a new commit, when someone finds a vulnerability in a package you already use. Other problems are easy to miss: a key in an old commit, a private file in a published package, or a GitHub setting that is off. One command looks for all of these, and lists what it could not check, and why. You start each checkup yourself, and after 30 days you get a reminder.
 
 ## Demo
 
@@ -34,14 +34,14 @@ The full report also lists what was checked, and what the plugin never checks. C
 
 ## Quick start
 
-On macOS or Linux, install the tools that do the scanning, and sign in so that the checkup can read your settings on GitHub:
+On macOS or Linux, install the tools, and sign in so that the checkup can read your settings on GitHub:
 
 ```bash
 brew install osv-scanner zizmor gitleaks gh
 gh auth login
 ```
 
-Start Claude Code 2.1.275 or later in your repository, and type these one after the other:
+Start Claude Code 2.1.275 or later in your repository, and type these in turn:
 
 ```text
 /plugin install repo-security-checkup --marketplace yottayoshida/repo-security-checkup
@@ -55,22 +55,23 @@ The first checkup downloads lists of known vulnerabilities, up to a few hundred 
 | Place | What it looks for | Tool |
 |---|---|---|
 | Dependencies | Versions in your lockfiles with a known vulnerability | [osv-scanner](https://google.github.io/osv-scanner/) |
+| Install scripts | npm packages that, going by the lockfile, can now run a script when installed and could not before | the plugin's own checks |
 | GitHub Actions | Mistakes in workflows that could let others run code or read your secrets | [zizmor](https://docs.zizmor.sh) |
 | Files for AI coding tools | Hooks and MCP servers that run a download or an unpinned package, permission to run any command, hidden text | the plugin's own checks |
-| Git history | Keys and tokens on every branch and tag, also those that were removed later | [gitleaks](https://github.com/gitleaks/gitleaks) |
+| Git history | Keys and tokens on every branch and tag, also those removed later | [gitleaks](https://github.com/gitleaks/gitleaks) |
 | Published packages | Keys and private files in the latest version on npm, crates.io and PyPI, if the repository is public on GitHub | gitleaks and the plugin's own checks |
 | GitHub settings | Protections that are off, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |
 
-It checks what is on the remote, not changes that you have not pushed. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. The result is saved in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).
+It checks what is on the remote, not unpushed changes. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. The result is saved in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).
 
 It does not look for vulnerabilities in your own code. For that, use Anthropic's [Claude Security plugin](https://code.claude.com/docs/en/claude-security).
 
 ## What it adds to the tools you have
 
-Keep Dependabot alerts and secret scanning on. This plugin tells you when they are off, looks at places they do not cover, and adds three things:
+Keep Dependabot alerts and secret scanning on. This plugin tells you when they are off, looks at other places too, and adds three things:
 
 - **It remembers.** You get one report, compared with the last one. A problem stays open until a checkup looks at the same place again and no longer finds it. A file that was renamed or cannot be read does not count as fixed.
-- **It says what was skipped.** A scanner can skip a file that it cannot read, and still end without an error. This plugin tests the scanners in every run with a known problem in a temporary folder, and lists what could not be checked, with the reason.
+- **It says what was skipped.** A scanner can skip a file, and still end without an error. This plugin tests the scanners in every run with a known problem, and lists what could not be checked, with the reason.
 - **It reminds you.** 30 days after the last checkup, you see a reminder when you start Claude Code in a terminal, in any folder. You can [change the number of days or switch it off](docs/report.md#reminders).
 
 ## Docs
