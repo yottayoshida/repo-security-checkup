@@ -7,7 +7,6 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
-from urllib.parse import quote_from_bytes
 
 from . import archives, gitleaks, ignore_list, manifests, registries, tools
 from .model import UNNAMED, Finding, Unit, Unusable, digest, plain
@@ -53,7 +52,7 @@ MISSED_PLANTED = "gitleaks failed, or passed over some of its files"
 
 
 def run(source, folder, earlier=()):
-    entries, note = ignore_list.read(source, True, ENTRY, WANTED)
+    entries, note = ignore_list.read(source, CHECK, ENTRY, WANTED)
     ignored = set(map(digest, entries))
     units, named, before = [], defaultdict(list), defaultdict(list)
     for manifest in manifests.declared(source):
@@ -227,7 +226,7 @@ class Package:
         hidden = gitleaks.names_that_hold_a_secret({path for _, path, _ in found}, folder)
         for kind, path, line in found:
             head = f"{self.unit.name}@{version}:{kind}:"
-            self._add(version, kind, "high", f"{head}{_quoted(path)}{line}", "", shown=f"{head}{gitleaks.NAME_HIDDEN}{line}" if path in hidden else "")
+            self._add(version, kind, "high", f"{head}{ignore_list.quoted(path)}{line}", "", shown=f"{head}{gitleaks.NAME_HIDDEN}{line}" if path in hidden else "")
         if not complete:
             raise Unusable(MISSED_PLANTED)
 
@@ -248,10 +247,10 @@ class Package:
         for path in sorted(strays):
             above = _folders(path)
             alone = next((one for one in above if one not in others), path)
-            shown, place = (f"{head}{gitleaks.NAME_HIDDEN}",) * 2 if path in hidden else ("", f"{head}{_quoted(alone)}")
+            shown, place = (f"{head}{gitleaks.NAME_HIDDEN}",) * 2 if path in hidden else ("", f"{head}{ignore_list.quoted(alone)}")
             self._add(
-                FILES, STRAY, "medium", f"{head}{_quoted(path)}", "published, but in no commit on the remote", shown=shown, place=place,
-                also=[f"{head}{_quoted(one)}" for one in above],
+                FILES, STRAY, "medium", f"{head}{ignore_list.quoted(path)}", "published, but in no commit on the remote", shown=shown, place=place,
+                also=[f"{head}{ignore_list.quoted(one)}" for one in above],
             )
 
     def _add(self, part, subject, severity, entry, label, shown="", place="", also=()):
@@ -277,10 +276,6 @@ class Package:
 
 def _folders(path):
     return [path[: slash.end()] for slash in re.finditer("/", path)]
-
-
-def _quoted(path):
-    return quote_from_bytes(path.encode("utf-8", "surrogateescape"), safe="/!$&'()*+,;=:@[]{}~")
 
 
 def many(subject):

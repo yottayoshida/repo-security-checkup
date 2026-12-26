@@ -56,6 +56,7 @@ The first checkup downloads lists of known vulnerabilities, up to a few hundred 
 |---|---|---|
 | Dependencies | Versions in your lockfiles with a known vulnerability | [osv-scanner](https://google.github.io/osv-scanner/) |
 | GitHub Actions | Mistakes in workflows that could let others run code or read your secrets | [zizmor](https://docs.zizmor.sh) |
+| Files for AI coding tools | Hooks and MCP servers that run a download or an unpinned package, permission to run any command, hidden text | the plugin's own checks |
 | Git history | Keys and tokens on every branch and tag, also those that were removed later | [gitleaks](https://github.com/gitleaks/gitleaks) |
 | Published packages | Keys and private files in the latest version on npm, crates.io and PyPI, if the repository is public on GitHub | gitleaks and the plugin's own checks |
 | GitHub settings | Protections that are off, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |

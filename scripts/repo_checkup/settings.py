@@ -63,7 +63,7 @@ FINE = Result()
 def run(source, folder, earlier=()):
     if source.host in ELSEWHERE:
         return [], []
-    entries, note = ignore_list.read(source, False, ENTRY, WANTED)
+    entries, note = ignore_list.read(source, CHECK, ENTRY, WANTED)
     units = {name: Unit(CHECK, CHECK, f"{source.repository.lower()} {name}", shown=name, ignored=entries) for name in SETTINGS}
     first = next(iter(units.values()))
     first.note = note

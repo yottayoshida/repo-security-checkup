@@ -112,8 +112,17 @@ npm:mytool@1.2.3:github-pat:dist/example.js:12   # revoked on 2026-12-01
 
 A line for a stray file can end with a folder and a `/`. It then hides everything in that folder. When files are added there, the report lists them under **Newly suppressed**. A key or a private file needs its full line, with the version, so that the same mistake in the next version is a new problem. If the report hides the file name because it looks like a key itself, the line needs the real name in its place. Write it only after that key is revoked too.
 
+For a file for AI coding tools, copy the line from the report too:
+
+```text
+ai:.mcp.json:unpinned-package:1f3a5c7e9b0d2468   # we want the newest version here
+```
+
+The last part stands for what was found: the command with its arguments, the permission, the address, or the lines with hidden text. When that changes, the line no longer hides it, and you get a new problem to look at. The variables that a server gets in `env` are not part of it.
+
 ## Limits of the comparison
 
+- A problem in a file for AI coding tools is recognised by its rule and by exactly what was found. When you change such a command but not the problem in it, the old one is **No longer found** and the new one is **New**.
 - A workflow problem is recognised by its rule, its job and its order in the job, because line numbers change. When you fix or hide one problem and add another one that breaks the same rule in the same file, the report can take the new one for the old one: it then shows the older date, or lists a newly hidden problem under **Suppressed**. The number of open problems is right.
 - A problem in a published package belongs to the name of the package, so it stays open when its manifest moves or disappears. When you rename the package, the registry is still asked about the old name as long as a problem under it is open.
 - When a file disappears and the same problem turns up in another file in the same checkup, it counts as moved and stays open there. For a package the same advisory has to turn up, for a workflow the same rule in a job of the same name, for an `action.yml` the same rule.

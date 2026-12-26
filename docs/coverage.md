@@ -2,7 +2,7 @@
 
 ## How it avoids a false "clear"
 
-- **It plants a known problem in every run.** Next to your files, the tools get a package, a workflow or a commit that is known to be bad. If they miss it, nothing from that run counts as checked. Nothing can be planted in your settings on GitHub, so there only the answers that are known to mean "on" or "off" count. Any other answer means not checked. For a published package, a key is planted at the end of every single file that gitleaks reads.
+- **It plants a known problem in every run.** Next to your files, the tools get a package, a workflow or a commit that is known to be bad. If they miss it, nothing from that run counts as checked. Nothing can be planted in your settings on GitHub, so there only the answers that are known to mean "on" or "off" count. Any other answer means not checked. Files for AI coding tools are read by the plugin itself, and a file with a part that it does not understand counts as not checked. For a published package, a key is planted at the end of every single file that gitleaks reads.
 - **It checks what is on the remote**, as your clone last fetched it, not the files you are editing: the default branch, and for secrets every branch and tag. If the remote has moved on, the report says so.
 - **It runs the tools with and without your settings.** What only your settings hide is listed as suppressed.
 - **It lists what it cannot read:** broken files, formats it does not support, projects without a lockfile, requirements without an exact version, packages that come straight from git, npm and pnpm packages that come from a local archive, symbolic links, submodules, and files whose names differ only in upper and lower case. When a file could be checked only in part, the reason says so.
@@ -27,6 +27,29 @@ For a `go.mod` that names a Go version before 1.17, the indirect dependencies co
 ## GitHub Actions
 
 Workflows in `.github/workflows`, `action.yml` files anywhere, and `.github/dependabot.yml`. Some rules need to ask GitHub, such as the one for known-vulnerable actions. Without a GitHub sign-in they do not run. They do not run either for a file that uses an action your sign-in cannot see, such as a private one of another organisation. The report says so for each file.
+
+## Files for AI coding tools
+
+These files decide which programs an AI coding tool starts and what it is told, for everybody who works in the repository or installs a plugin from it. The checkup reads them and runs nothing. They are recognised by name, except below `node_modules`:
+
+- **Settings:** `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`, `.cursor/mcp.json`, `hooks/hooks.json` and `.claude-plugin/plugin.json`
+- **Instructions:** `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md`, `SKILL.md`, `.cursorrules`, everything in `.cursor/rules/`, `.github/copilot-instructions.md`, and the `.md` files in the folders `commands`, `agents`, `rules`, `skills`, `output-styles` and `agent-memory` of `.claude/`, and in `commands/`, `agents/`, `skills/` and `output-styles/` of a plugin
+
+| Name in the report | A problem when | Rated |
+|---|---|---|
+| `download-and-run` | A hook, a server or a helper in the settings downloads something and runs it right away, such as `curl ... \| sh`, `bash <(curl ...)` or `deno run https://...` | high |
+| `hidden-text` | The file holds characters that a model can read but you do not see, or that change the order of the text you see. Emoji, flags and a few characters without width do not count | high |
+| `unpinned-package` | One of the same commands starts a package with `npx`, `bunx` or `uvx`, and does not name an exact version | medium |
+| `any-command` | `permissions.allow` in the settings, or `allowed-tools` of a skill or command, allows any command, such as `Bash` or `Bash(sudo *)` | medium |
+| `api-redirect` | The settings send Claude's requests to another address, such as with `ANTHROPIC_BASE_URL` | medium |
+| `plain-http` | An MCP server or a hook is reached over plain http or ws, and not on the same computer | medium |
+| `all-servers` | `enableAllProjectMcpServers` accepts every server in `.mcp.json` without asking | low |
+
+- **Not a problem:** a package started with `npx` or `bunx` from the settings or a server file, without a version, when a `package.json` in the same folder or above it lists that package. Your lockfile decides the version then. The plugin knows only a few commands that have another name than their package, such as `tsc` of `typescript`; put others on the [ignore list](report.md#living-with-a-problem). In a plugin it is a problem, because its commands run in the repositories of other people.
+- **Reported as not checked:** a file that is not valid JSON or UTF-8, or is larger than 1 MB; a command that is very long or deeply nested, or that has a quote, a bracket or a `<<` without its other half, an option of `npx`, `bunx` or `uvx` that the plugin does not know, or a package name in a variable; a kind of hook or server it does not know; hooks or servers at the top of a skill or an agent; a `plugin.json` that points to other files; and a symbolic link or submodule in place of one of these files or folders. The other parts of such a file are still looked at.
+- **Not looked at:** what the words in these files ask a model to do, also when they mention a command; commands inside the text of a skill; the scripts, programs and servers that a hook or a server starts; a file that is downloaded first and run by a later command; other ways to start a package, such as `docker run`, `npm exec`, `pnpm dlx`, `bun x`, `pipx run` and `uv tool run`; a command that another program starts, except for common ones such as `sudo`, `xargs`, `find -exec` and what follows `--`; an address or a command that comes from a variable, a command that another command, an inner shell or a function prints, or what a function or `$(...)` reads from outside it; PowerShell beyond its common forms; plugins and marketplaces that the settings add; `.lsp.json`, `monitors/` and `marketplace.json` of a plugin; hooks of Codex, Gemini and Cursor; `.vscode/mcp.json`; permissions that are wide but do not allow everything; `defaultMode` in the settings and `permissionMode` of an agent, because Claude Code does not take their risky values from a repository; and the settings in your home folder.
+
+A command that was written to hide what it does can get past these rules. They are there to catch mistakes and careless copies in your own repository.
 
 ## Secrets in the git history
 
@@ -97,7 +120,7 @@ Read with `gh` for the repository that the remote `origin` names, if it is on gi
 - It checks packages, not the language itself: known vulnerabilities in Go's standard library, Python or Node.js are not reported.
 - It does not look for vulnerabilities in your own code, or at the settings of your account or organization on GitHub or at a registry.
 - Apart from GitHub Actions, it does not look at what your code and your dependencies do when they are installed or run, such as install scripts. It runs none of it, and finds a malicious package only if the lists of known vulnerabilities name it.
-- It does not check whether files for AI coding tools, such as hooks, skills, `CLAUDE.md` and `.mcp.json`, give those tools risky permissions or instructions. It looks for keys and tokens in them, but does not judge what they say.
+- In [files for AI coding tools](#files-for-ai-coding-tools) it looks for a few risky forms only. It does not judge what they ask a model to do, and does not look at the programs they start.
 
 Every report ends with a list of what the plugin never checks.
 

@@ -10,11 +10,11 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from repo_checkup import dependencies, history, published, report, settings, store, tools, workflows  # noqa: E402
+from repo_checkup import ai_files, dependencies, history, published, report, settings, store, tools, workflows  # noqa: E402
 from repo_checkup.model import SetupError, compare, place_of  # noqa: E402
 from repo_checkup.source import Source  # noqa: E402
 
-CHECKS = (dependencies, workflows, history, published, settings)
+CHECKS = (dependencies, workflows, ai_files, history, published, settings)
 
 
 def main():
@@ -44,7 +44,7 @@ def checkup(repo_path):
             more_units, more_findings = check.run(source, Path(folder).resolve(), earlier)
             units += more_units
             findings += more_findings
-    versions = {check.TOOL: tools.version(check.TOOL) for check in CHECKS}
+    versions = {check.TOOL: tools.version(check.TOOL) for check in CHECKS if check.TOOL}
     comparison = compare(before, units, findings, now.date().isoformat())
     print(report.render(source, CHECKS, units, comparison, previous, versions), end="")
     record = {
