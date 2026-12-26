@@ -1,6 +1,6 @@
 ---
 name: repo-security-checkup
-description: Run a repeatable security checkup of the user's own repository (known-vulnerable dependencies, risky GitHub Actions, risky hooks, MCP servers and permissions for AI coding tools, keys or tokens in the git history, mistakes in its published npm, crates.io and PyPI packages, and risky settings on GitHub) and compare it with the last checkup. Use when a maintainer asks to check their repository's security, asks what changed since the last checkup, or asks whether earlier problems are fixed. Not for vulnerabilities in the project's own code, and not for repositories the user does not maintain.
+description: Run a repeatable security checkup of the user's own repository (known-vulnerable dependencies, npm packages that can now run an install script, risky GitHub Actions, risky hooks, MCP servers and permissions for AI coding tools, keys or tokens in the git history, mistakes in its published npm, crates.io and PyPI packages, and risky settings on GitHub) and compare it with the last checkup. Use when a maintainer asks to check their repository's security, asks what changed since the last checkup, or asks whether earlier problems are fixed. Not for vulnerabilities in the project's own code, and not for repositories the user does not maintain.
 argument-hint: "[folder]"
 allowed-tools: Bash(python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/checkup.py")
 ---
@@ -30,7 +30,8 @@ Answer in the user's language, shortest useful form first:
 3. What was **not** checked, not rechecked, or is under `File gone`, with the reason. Never leave this out, and never describe those parts as fine.
 4. What is no longer found, if anything.
 5. What is newly suppressed, if anything: the repository now hides it. Ask whether that was intended.
-6. When the result is `Clear`, one sentence on what the plugin never checks, from the end of the report. Start with what this repository has, such as install scripts, or scripts that hooks start.
+6. When the result is `Clear`, one sentence on what the plugin never checks, from the end of the report. Start with what this repository has, such as lockfiles of pnpm or Python, or scripts that hooks start.
+7. When `Checked` says that this is the first checkup that looks at install scripts, name the packages it lists. Say that they were already there, that they do not count as problems, and that nobody has looked at them. Offer to go through them.
 
 Rules for this part:
 
@@ -63,6 +64,18 @@ A high problem in a line such as `npm:name@1.2.3:rule:file:line` is in a package
 - **If the user does not know the package**, it can belong to someone else who gave the user's repository as its source. Say so; then it is not the user's to fix.
 - **Many stray files in one folder** are usually written by a build. Ask, and offer one line for the folder.
 
+## When a package can run an install script
+
+The report gives a line such as `install-script:sharp`, with the lockfile and the version. It means that npm can now run a command of that package when somebody installs the project, and could not at an earlier checkup. Many good packages do this, to fetch or build a program they need.
+
+- **Never install, rebuild or run anything to find out** (`npm install`, `npm ci`, `npm rebuild`, `npx`), and do not open `node_modules` to run a file from it. That would start the very script. `npm view <name>@<version> scripts` only reads the registry, but it sends the name there, so ask first.
+- **Find out how it came in:** `git log --format='%h %an %ad' -- '<lockfile>'`, and which direct dependency needs it. Say whether the user added it, or an update of another package did.
+- **`install-script`**: say what the script is for, if you know the package, as your own reading. If the name is new to the user or close to that of a well-known package, say so. `npm ci --ignore-scripts` keeps such scripts from running, but some packages then do not work.
+- **`not-an-archive`**: ask whether the user wants this package from git or a folder. A fixed version from the registry is better, if there is one.
+- **`bundled-packages`**: the package brings others that the lockfile may not list. That is common and usually harmless; look at whether the user knows the package.
+- **`script-in-lockfile`**: npm never writes this. Treat it as a break-in until the user explains it: nobody should install the project until it is gone. Do not run the command. Show the user the commit that brought it in, and look at what else that commit changed. Removing `scripts` from that entry of the lockfile stops it; do that only when the user picks it.
+- When the user accepts a package, its line from the report goes into `.repo-security-checkup-ignore`, with the reason.
+
 ## When a file for an AI coding tool is a problem
 
 The report gives a line such as `ai:.mcp.json:unpinned-package:1f3a5c7e9b0d2468`, with the server, hook or setting, and never shows the command itself.
@@ -88,8 +101,9 @@ The report gives a line such as `ai:.mcp.json:unpinned-package:1f3a5c7e9b0d2468`
 - **A tool is not installed**: offer to install it and wait for the answer. On macOS or Linux with Homebrew: `brew install osv-scanner zizmor gitleaks gh`. Otherwise: <https://google.github.io/osv-scanner/installation/>, <https://docs.zizmor.sh/installation/>, <https://github.com/gitleaks/gitleaks#installing> and <https://github.com/cli/cli#installation>. curl comes with macOS and most Linux systems.
 - **Rules that ask GitHub did not run**: without a sign-in, the user can use `gh auth login`. With one, look for an action that the sign-in cannot see, such as a private or deleted one.
 - **Settings on GitHub**: when gh is not signed in, the user can use `gh auth login`. When GitHub does not show them to this sign-in, say that someone with admin rights on the repository has to run the checkup. If the user has those rights, a fine-grained token can be the reason, also one in `GH_TOKEN` or `GITHUB_TOKEN`: say so. Never suggest a sign-in or a token with more rights just to get to `Clear`.
-- **File gone**: look for where the file went. It may have been renamed to something the plugin does not recognise, or have become a submodule. For a setting on GitHub, look at the address of the remote instead: the repository was renamed or moved, or the remote now names another one. Only if the user confirms that it was removed on purpose, explain how to start over: move `.git/repo-security-checkup/` away. Say that this also forgets the earlier dates and everything that was not rechecked, and wait for the answer.
+- **File gone**: look for where the file went. It may have been renamed to something the plugin does not recognise, or have become a submodule. For a setting on GitHub, look at the address of the remote instead: the repository was renamed or moved, or the remote now names another one. Only if the user confirms that it was removed on purpose, explain how to start over: move `.git/repo-security-checkup/` away. Say that this also forgets the earlier dates and everything that was not rechecked, and that every package with an install script then counts as already there. Wait for the answer.
 - **Files for AI coding tools**: say which part could not be read. For a file that is broken, offer to fix it. For a form that the plugin does not know, look at that part yourself and say so as your own reading. The file stays not checked.
+- **Install scripts**: npm 6 and older do not write down which packages run one. Offer to write the lockfile anew with a newer npm, `npm install --package-lock-only --ignore-scripts`. It can change versions, so show the user the difference.
 - **The git history**: when the reason names a command, offer to run it; it only downloads. When it is a partial clone, suggest a full clone in another folder.
 - **Published packages**: when the reason is that the repository is not public or not on GitHub, nobody asked a registry. If the package is never published, offer to say so in its manifest (`"private": true`, `publish = false`, or the classifier `Private :: Do Not Upload`). Never do that for a package that is published, and never ask a registry about it yourself.
 - **No lockfile**: committing one makes the versions known. For a published library this can be a deliberate choice, so ask.
@@ -98,6 +112,6 @@ The report gives a line such as `ai:.mcp.json:unpinned-package:1f3a5c7e9b0d2468`
 
 Fix only what the user picks. After the fix reaches the default branch, fetch and run the checkup again: for dependencies and workflows, `No longer found` is the confirmation, not the edit itself. A setting on GitHub counts at once, without a commit.
 
-If the user decides to live with a problem, it can be hidden with the tool's own settings, with a written reason: `osv-scanner.toml` beside the lockfile, or `zizmor.yml` or a `# zizmor: ignore[rule]` comment. For a setting on GitHub, its name from the report goes into `.repo-security-checkup-ignore` at the top of the default branch, with the reason after a space and a `#`; for a published package or a file for an AI coding tool, its whole line. The report keeps listing it under `Suppressed`. Do this only when the user says so, never just to get to `Clear`.
+If the user decides to live with a problem, it can be hidden with the tool's own settings, with a written reason: `osv-scanner.toml` beside the lockfile, or `zizmor.yml` or a `# zizmor: ignore[rule]` comment. For a setting on GitHub, its name from the report goes into `.repo-security-checkup-ignore` at the top of the default branch, with the reason after a space and a `#`; for a published package, a package with an install script or a file for an AI coding tool, its whole line. The report keeps listing it under `Suppressed`. Do this only when the user says so, never just to get to `Clear`.
 
 Do not put unfixed problems in a public issue, pull request or commit message without asking.

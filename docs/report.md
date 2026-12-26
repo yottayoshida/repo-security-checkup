@@ -23,7 +23,7 @@ The line next to the result counts what is open, what was not checked and what w
 | Newly suppressed | Hidden by your own settings, lists or comments for osv-scanner, zizmor, gitleaks or this plugin, and not listed as suppressed before |
 | Suppressed | Hidden the same way, and already listed as suppressed in the last checkup |
 | Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, and the packages that could not be opened or asked about |
-| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, and the version of each tool |
+| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, and the version of each tool |
 | Never checked by this plugin | What no checkup looks at, whatever the repository holds. **Clear** says nothing about these |
 
 ## Reminders
@@ -50,7 +50,7 @@ The reminder is shown in the terminal. Other apps may not show it.
 
 ## When you removed a file on purpose
 
-The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move the folder `.git/repo-security-checkup/` away. The next checkup is then a first one. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it.
+The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move the folder `.git/repo-security-checkup/` away. The next checkup is then a first one. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it. It also takes every package that can run an [install script](coverage.md#install-scripts) by then as already there, including those that are open problems now.
 
 ## When a key was found
 
@@ -112,6 +112,15 @@ npm:mytool@1.2.3:github-pat:dist/example.js:12   # revoked on 2026-12-01
 
 A line for a stray file can end with a folder and a `/`. It then hides everything in that folder. When files are added there, the report lists them under **Newly suppressed**. A key or a private file needs its full line, with the version, so that the same mistake in the next version is a new problem. If the report hides the file name because it looks like a key itself, the line needs the real name in its place. Write it only after that key is revoked too.
 
+For a package that can run a script when it is installed, copy the line from the report, once you know what the script is for:
+
+```text
+install-script:sharp                     # fetches the image library it needs
+not-an-archive:mytool:9f86d081884c7d65   # our own fork on GitHub
+```
+
+It counts for every npm lockfile in the repository, and for later versions of the package. It also hides the problem of a lockfile that you removed. `script-in-lockfile` ends with 16 characters that stand for the command, so another command is a new problem.
+
 For a file for AI coding tools, copy the line from the report too:
 
 ```text
@@ -123,6 +132,7 @@ The last part stands for what was found: the command with its arguments, the per
 ## Limits of the comparison
 
 - A problem in a file for AI coding tools is recognised by its rule and by exactly what was found. When you change such a command but not the problem in it, the old one is **No longer found** and the new one is **New**.
+- A package that can run an install script is recognised by its rule and name, not by its version. When a package that npm already marked gets another script, nothing is reported.
 - A workflow problem is recognised by its rule, its job and its order in the job, because line numbers change. When you fix or hide one problem and add another one that breaks the same rule in the same file, the report can take the new one for the old one: it then shows the older date, or lists a newly hidden problem under **Suppressed**. The number of open problems is right.
 - A problem in a published package belongs to the name of the package, so it stays open when its manifest moves or disappears. When you rename the package, the registry is still asked about the old name as long as a problem under it is open.
 - When a file disappears and the same problem turns up in another file in the same checkup, it counts as moved and stays open there. For a package the same advisory has to turn up, for a workflow the same rule in a job of the same name, for an `action.yml` the same rule.

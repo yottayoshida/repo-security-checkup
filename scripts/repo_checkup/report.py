@@ -4,7 +4,8 @@ from .model import SEVERITIES, listed, plain, verdict
 
 NEVER_CHECKED = (
     "Vulnerabilities in your own code. Anthropic's Claude Security plugin looks for those (`/claude-security`).",
-    "Apart from GitHub Actions, what your code and your dependencies do when they are installed or run, such as install scripts. None of it is run, and a malicious package is found only if the lists of known vulnerabilities name it.",
+    "What the install scripts of your dependencies do, and which packages have one outside the lockfiles of npm, such as those of pnpm, Yarn, Bun, Cargo and Python.",
+    "Apart from GitHub Actions, what your code and your dependencies do when they run. None of it is run, and a malicious package is found only if the lists of known vulnerabilities name it.",
     "What the words in files for AI coding tools ask a model to do, commands inside the text of a skill, and the scripts, programs and containers that hooks and MCP servers start. Also not a file that is downloaded first and run later, and the hooks and servers of tools other than Claude Code, except `.cursor/mcp.json`.",
     "Known vulnerabilities in a language itself, such as Go's standard library, Python or Node.js, and dependency files with a name that the plugin does not know.",
     "Secrets in pull requests, in commit messages, and in the files that gitleaks skips, such as images and lockfiles.",
@@ -127,7 +128,8 @@ def _coverage(check, units, versions):
 
 def _files(units):
     done = [f"`{plain(unit.name)}`" for unit in units if unit.checked]
-    return f"{len(done)} of {len(units)} files fully checked" + (f": {listed(done, 20)}" if done else "")
+    text = f"{len(done)} of {len(units)} files fully checked" + (f": {listed(done, 20)}" if done else "")
+    return ". ".join(filter(None, [text, units[0].note]))
 
 
 def _counted(check, units):

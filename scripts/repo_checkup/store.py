@@ -28,6 +28,9 @@ def load(common_dir):
         data = read_json(text)
         if not (data["format"] == FORMAT and data["commit"] and isinstance(data["tools"], dict) and datetime.fromisoformat(data["at"]).tzinfo):
             raise ValueError
+        scripts = data.get("scripts", [])
+        if not (isinstance(scripts, list) and all(isinstance(name, str) for name in scripts)):
+            raise ValueError
         data["findings"] = [Finding(**item) for item in data["findings"]]
         return data
     except (ValueError, KeyError, TypeError):

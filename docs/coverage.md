@@ -2,7 +2,7 @@
 
 ## How it avoids a false "clear"
 
-- **It plants a known problem in every run.** Next to your files, the tools get a package, a workflow or a commit that is known to be bad. If they miss it, nothing from that run counts as checked. Nothing can be planted in your settings on GitHub, so there only the answers that are known to mean "on" or "off" count. Any other answer means not checked. Files for AI coding tools are read by the plugin itself, and a file with a part that it does not understand counts as not checked. For a published package, a key is planted at the end of every single file that gitleaks reads.
+- **It plants a known problem in every run.** Next to your files, the tools get a package, a workflow or a commit that is known to be bad. If they miss it, nothing from that run counts as checked. Nothing can be planted in your settings on GitHub, so there only the answers that are known to mean "on" or "off" count. Any other answer means not checked. Files for AI coding tools, and the install scripts in a lockfile, are read by the plugin itself, and a file with a part that it does not understand counts as not checked. For a published package, a key is planted at the end of every single file that gitleaks reads.
 - **It checks what is on the remote**, as your clone last fetched it, not the files you are editing: the default branch, and for secrets every branch and tag. If the remote has moved on, the report says so.
 - **It runs the tools with and without your settings.** What only your settings hide is listed as suppressed.
 - **It lists what it cannot read:** broken files, formats it does not support, projects without a lockfile, requirements without an exact version, packages that come straight from git, npm and pnpm packages that come from a local archive, symbolic links, submodules, and files whose names differ only in upper and lower case. When a file could be checked only in part, the reason says so.
@@ -23,6 +23,24 @@ A local folder that takes the place of a package counts as your own code and is 
 A requirements file is checked for the packages it lists. What those packages pull in is only known if the file lists it too. Beside a `pyproject.toml`, `setup.py` or `setup.cfg` it counts as the lockfile only if pip-compile or uv generated it from that project, and extras or dependency groups that were left out of it are not noticed.
 
 For a `go.mod` that names a Go version before 1.17, the indirect dependencies come from the `go.sum` beside it.
+
+## Install scripts
+
+A package can run a script on your computer while it is installed, before you use it. That is how many malicious packages work. The checkup tells you when a package gets this ability. It reads every `package-lock.json` and `npm-shrinkwrap.json`, except below `node_modules`. It asks nobody and installs nothing.
+
+| Name in the report | A problem when | Rated |
+|---|---|---|
+| `install-script` | npm has marked the package in the lockfile with `hasInstallScript` | medium |
+| `not-an-archive` | The package comes from git, from a folder that npm copies, or from an address that is not clearly one of an archive. npm can then run its `prepare` script, and does not mark that in the lockfile | medium |
+| `bundled-packages` | The package brings packages or a lockfile of its own. npm takes those from the package, so the lockfile can lack one that runs a script | medium |
+| `script-in-lockfile` | A command is written into the lockfile itself. npm runs it, but never writes one there, so it was added in another way | high |
+
+- **What is there at the first checkup is not a problem.** Most npm projects have a few such packages, for example `esbuild`. The report of that checkup names them all under **Checked**, and says that nobody has looked at them. Later reports name the first 20. From then on, a package that is not among them is a problem. A `script-in-lockfile` is always one, and so are the packages of a lockfile that could not be read at the first checkup or was added later, unless another lockfile already had them.
+- **The names count for the whole repository**, not for each lockfile, and without the version. A name is dropped when no lockfile has it any more, so a package that comes back later is a problem. It is dropped only in a checkup that could read every npm lockfile in full.
+- **The name is that of the package npm downloads**, also when the lockfile calls it something else. A package with an address outside the public npm registry has 16 more characters after its name. They stand for that address without its version, so the same name from somewhere else is another package. The address itself is never shown or saved, because it can hold a token.
+- **Reported as not checked:** a lockfile that is not valid JSON, that holds the marks of a merge conflict, that npm 6 or older wrote, or that has a part in an unknown form. For a package without an address and a checksum, npm sometimes leaves out the mark, so that package is reported as not checked too, unless it lies below one that is reported as `bundled-packages`. The rest of the file is still looked at.
+- **Not looked at:** what a script does, and a script that changes in a package that already had one; scripts in your own `package.json` files; `allowScripts` in `package.json`, by which npm can be told to run some of them only, as npm 12 does by default; a package in `package.json` that the lockfile lacks; and the lockfiles of pnpm, Yarn and Bun, `build.rs` of Rust crates, and `setup.py` of Python packages. Their current formats do not say which packages run something.
+- **Can be missed:** a package that npm compiles because it holds a file `binding.gyp`, without a script of its own, has no mark. A `.npmrc` in the repository can send npm to another registry for the same names. A package from git keeps its name when only the commit changes, and GitHub can serve a commit of somebody's fork under the address of the original. When somebody removes a mark by hand, `npm ci` does not run the script, but a later `npm rebuild` does, and so does an install with `install-strategy=linked`.
 
 ## GitHub Actions
 
@@ -119,7 +137,7 @@ Read with `gh` for the repository that the remote `origin` names, if it is on gi
 - The tools only know published vulnerabilities and known patterns. **Clear** does not mean that a repository is safe.
 - It checks packages, not the language itself: known vulnerabilities in Go's standard library, Python or Node.js are not reported.
 - It does not look for vulnerabilities in your own code, or at the settings of your account or organization on GitHub or at a registry.
-- Apart from GitHub Actions, it does not look at what your code and your dependencies do when they are installed or run, such as install scripts. It runs none of it, and finds a malicious package only if the lists of known vulnerabilities name it.
+- It tells you that an npm package can run a [script when it is installed](#install-scripts), not what that script does. Apart from GitHub Actions, it does not look at what your code and your dependencies do when they run. It runs none of it, and finds a malicious package only if the lists of known vulnerabilities name it.
 - In [files for AI coding tools](#files-for-ai-coding-tools) it looks for a few risky forms only. It does not judge what they ask a model to do, and does not look at the programs they start.
 
 Every report ends with a list of what the plugin never checks.

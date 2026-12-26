@@ -6,7 +6,11 @@ from urllib.parse import quote_from_bytes
 from .manifests import REGISTRY
 
 IGNORE_LIST = ".repo-security-checkup-ignore"
-START = {"published": re.compile(f"({REGISTRY}):"), "ai-files": re.compile("ai:")}
+START = {
+    "published": re.compile(f"({REGISTRY}):"),
+    "ai-files": re.compile("ai:"),
+    "install-scripts": re.compile("(install-script|not-an-archive|bundled-packages|script-in-lockfile):"),
+}
 
 
 def read(source, check, form, wanted):
