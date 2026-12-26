@@ -33,9 +33,14 @@ def digest(text):
 def read_json(text):
     # Never leave this error to the callers: a file that is nested deeply enough would then end the whole checkup.
     try:
-        return json.loads(text)
+        return json.loads(text, parse_constant=_not_json)
     except RecursionError:
         raise ValueError from None
+
+
+def _not_json(word):
+    # Never accept NaN or Infinity, as Python does: npm cannot read such a lockfile, and then installs without it.
+    raise ValueError(word)
 
 
 def python_name(name):

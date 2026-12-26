@@ -72,6 +72,7 @@ REFUSED = "osv-scanner could not read this file"
 EMPTY = "osv-scanner found no packages in it, although the project declares some"
 NO_LOCKFILE = "no lockfile, so the versions in use are unknown"
 NOT_SUPPORTED = "this plugin cannot check this format yet"
+UNKNOWN_PART = "a part of it is not in a form that this plugin knows"
 
 INCLUDE = re.compile(r"(?:^| )(?:-r|--requirement|-c|--constraint)[ =]*(\S+)")
 EDITABLE = re.compile(r"(?:^| )(?:-e|--editable)[ =]*(.+)")
@@ -351,8 +352,15 @@ def _usable_from_lockfile(unit, packages, text, has_go_sum):
         UNNAMED if p["ecosystem"] == "GIT" else _part(unit, p["name"])
         for p in packages if p["from_git"] or not p["comparable"]
     ]
-    missed += [_part(unit, name) for name in _left_out(lock_name, text)]
+    try:
+        missed += [_part(unit, name) for name in _left_out(lock_name, text)]
+        unknown = False
+    except (ValueError, AttributeError, TypeError):
+        unknown = True
     reasons = [f"{len(missed)} package(s) come straight from git or from a local file, or have no version to compare"] if missed else []
+    if unknown:
+        missed.append(UNNAMED)
+        reasons.append(UNKNOWN_PART)
     if lock_name == "go.mod" and not has_go_sum and _go_mod_leaves_out_indirect(text):
         missed.append(UNNAMED)
         reasons.append("there is no go.sum to read, so the indirect dependencies are unknown")
@@ -364,18 +372,22 @@ def _usable_from_lockfile(unit, packages, text, has_go_sum):
 def _left_out(lock_name, text):
     # Never rely on osv-scanner to mention these: it drops them, or lists them without comparing them.
     if lock_name == "Pipfile.lock":
-        sections = [json.loads(text).get(section) or {} for section in ("default", "develop")]
-        return [name for section in sections for name, item in section.items() if "version" not in item]
+        return [name for name, item in _entries(text, "default", "develop") if not re.match("==.", str(item.get("version")))]
     if lock_name in ("package-lock.json", "npm-shrinkwrap.json"):
-        entries = json.loads(text).get("packages") or {}
         return [
             item.get("name") or key.rpartition("node_modules/")[2]
-            for key, item in entries.items() if str(item.get("resolved")).startswith("file:")
+            for key, item in _entries(text, "packages") if str(item.get("resolved")).startswith("file:")
         ]
     if lock_name == "pnpm-lock.yaml":
         archives = r"(?m)^  '?(?:(@?[^@\s':]+)@)?file:[^\n]+\n +resolution: \{[^\n]*tarball:"
         return [name or UNNAMED for name in re.findall(archives, text)]
     return []
+
+
+def _entries(text, *sections):
+    data = read_json(text)
+    # Never take every entry for an object: osv-scanner accepts a null too, and leaves it out without a word in a Pipfile.lock.
+    return [(name, item or {}) for section in sections for name, item in (data.get(section) or {}).items()]
 
 
 def _go_mod_leaves_out_indirect(text):

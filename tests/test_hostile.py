@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import json
 import unittest
 
-from helpers import CheckupTest
+from helpers import CheckupTest, npm_lock
 
 
 class HostileNames(CheckupTest):
@@ -55,6 +56,21 @@ class HostileContents(CheckupTest):
             report = self.check()
             self.assertIn("osv-scanner did not see 1 pinned package(s)", report.section("Not checked"))
             self.assertEqual(report.verdict, "Incomplete")
+
+    def test_an_odd_entry_in_a_lockfile_neither_stops_the_checkup_nor_hides_the_rest(self):
+        npm = json.loads(npm_lock())
+        npm["packages"]["node_modules/x"] = None
+        deep = npm_lock()[:-1] + ', "x": ' + "[" * 6000 + "]" * 6000 + "}"
+        pipfile = {"_meta": {}, "default": {"requests": {"version": "==2.19.0"}, "x": None}, "develop": {}}
+        self.publish({"npm/package-lock.json": json.dumps(npm), "deep/package-lock.json": deep, "python/Pipfile.lock": json.dumps(pipfile),
+                      "nothing/package-lock.json": "null", "none/Pipfile.lock": "null"})
+        report = self.check()
+        for vulnerable in ("lodash 4.17.15` in `npm/package-lock.json", "lodash 4.17.15` in `deep/package-lock.json", "requests 2.19.0` in `python/Pipfile.lock"):
+            self.assertIn(vulnerable, report.section("New"))
+        for path in ("nothing/package-lock.json", "none/Pipfile.lock"):
+            self.assertIn(f"`{path}`", report.section("Not checked"))
+        for path in ("npm/package-lock.json", "python/Pipfile.lock"):
+            self.assertRegex(report.section("Not checked"), rf"`{path}`: [^\n]*the rest was checked")
 
     def test_long_runs_of_blanks_do_not_stall_the_checkup(self):
         blanks = "\n" * 20000

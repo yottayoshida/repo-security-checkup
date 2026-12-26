@@ -157,6 +157,13 @@ class FilesThatCannotBeFullyChecked(CheckupTest):
         for name in ("package-lock.json", "Pipfile.lock", "composer.lock", "Cargo.lock"):
             self.assertIn(f"`{name}`: 1 package(s) come straight from git or from a local file, or have no version", report.section("Not checked"))
 
+    def test_packages_without_a_pinned_version_in_a_pipfile_lock_are_counted(self):
+        loose = {f"loose{number}": {"version": version} for number, version in enumerate(("*", "", None, "==", ">=1.0"))}
+        self.publish({"Pipfile.lock": json.dumps({"_meta": {}, "default": {**loose, "requests": {"version": "==2.19.0"}}, "develop": {}})})
+        report = self.check()
+        self.assertIn("requests 2.19.0", report.section("New"))
+        self.assertIn("`Pipfile.lock`: 5 package(s) come straight from git or from a local file, or have no version", report.section("Not checked"))
+
     def test_packages_from_a_local_archive_are_not_called_checked(self):
         lock = json.loads(npm_lock())
         lock["packages"]["node_modules/lodash"]["resolved"] = "file:lodash-4.17.15.tgz"
