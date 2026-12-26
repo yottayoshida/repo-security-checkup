@@ -4,8 +4,11 @@ from .model import SEVERITIES, listed, plain, verdict
 
 NEVER_CHECKED = (
     "Vulnerabilities in your own code. Anthropic's Claude Security plugin looks for those (`/claude-security`).",
+    "Apart from GitHub Actions, what your code and your dependencies do when they are installed or run, such as install scripts. None of it is run, and a malicious package is found only if the lists of known vulnerabilities name it.",
+    "Whether files for AI coding tools, such as hooks, skills, `CLAUDE.md` and `.mcp.json`, give those tools risky permissions or instructions. The plugin looks for keys and tokens in them, but does not judge what they say.",
+    "Known vulnerabilities in a language itself, such as Go's standard library, Python or Node.js, and dependency files with a name that the plugin does not know.",
     "Secrets in pull requests, in commit messages, and in the files that gitleaks skips, such as images and lockfiles.",
-    "Other versions of your published packages than the one people get by default, packages at other registries, container images and release files.",
+    "Other versions of your published packages than the one people get by default, packages at other registries, container images and release files. Also not whether somebody else published a version of your package.",
     "The settings of your account or organization on GitHub or at a registry.",
 )
 FILES_SHOWN = 20

@@ -24,6 +24,7 @@ The line next to the result counts what is open, what was not checked and what w
 | Suppressed | Hidden the same way, and already listed as suppressed in the last checkup |
 | Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, and the packages that could not be opened or asked about |
 | Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, and the version of each tool |
+| Never checked by this plugin | What no checkup looks at, whatever the repository holds. **Clear** says nothing about these |
 
 ## Reminders
 

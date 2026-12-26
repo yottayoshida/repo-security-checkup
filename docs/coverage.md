@@ -95,7 +95,11 @@ Read with `gh` for the repository that the remote `origin` names, if it is on gi
 - It is made for repositories you maintain. It is not a sandbox for looking at code you do not trust.
 - The tools only know published vulnerabilities and known patterns. **Clear** does not mean that a repository is safe.
 - It checks packages, not the language itself: known vulnerabilities in Go's standard library, Python or Node.js are not reported.
-- It does not look for vulnerabilities in your own code, or at the settings of your account or organization on GitHub or at a registry. Every report ends with this list.
+- It does not look for vulnerabilities in your own code, or at the settings of your account or organization on GitHub or at a registry.
+- Apart from GitHub Actions, it does not look at what your code and your dependencies do when they are installed or run, such as install scripts. It runs none of it, and finds a malicious package only if the lists of known vulnerabilities name it.
+- It does not check whether files for AI coding tools, such as hooks, skills, `CLAUDE.md` and `.mcp.json`, give those tools risky permissions or instructions. It looks for keys and tokens in them, but does not judge what they say.
+
+Every report ends with a list of what the plugin never checks.
 
 ## What it needs
 

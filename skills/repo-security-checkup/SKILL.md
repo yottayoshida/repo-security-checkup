@@ -30,6 +30,7 @@ Answer in the user's language, shortest useful form first:
 3. What was **not** checked, not rechecked, or is under `File gone`, with the reason. Never leave this out, and never describe those parts as fine.
 4. What is no longer found, if anything.
 5. What is newly suppressed, if anything: the repository now hides it. Ask whether that was intended.
+6. When the result is `Clear`, one sentence on what the plugin never checks, from the end of the report. Start with what this repository has, such as hooks, skills or install scripts.
 
 Rules for this part:
 

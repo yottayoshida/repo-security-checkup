@@ -69,6 +69,16 @@ class HiddenProblems(CheckupTest):
         self.assertRegex(hidden.text, r"\*\*Clear\*\*.* [1-9]\d* suppressed \([1-9]\d* new\)")
 
 
+class AMaliciousPackage(CheckupTest):
+    def test_is_critical_when_the_lists_of_known_vulnerabilities_name_it(self):
+        lock = json.loads(npm_lock())
+        lock["packages"][""]["dependencies"] = {"twilio-npm": "1.0.1"}
+        del lock["packages"]["node_modules/lodash"]
+        lock["packages"]["node_modules/twilio-npm"] = {"version": "1.0.1"}
+        self.publish({"package-lock.json": json.dumps(lock)})
+        self.assertRegex(self.check().section("New"), r"\*\*critical\*\* `twilio-npm 1\.0\.1` .*: MAL-")
+
+
 class MovedProblems(CheckupTest):
     def test_stay_open_after_a_change_of_package_manager_and_a_deleted_lockfile(self):
         self.publish({"app/package.json": NPM_MANIFEST, "app/package-lock.json": npm_lock()})
