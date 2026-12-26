@@ -5,8 +5,8 @@ import sys
 import unittest
 
 from fake_github import (
-    ALL, GOOD, HOOK, HOOKS, KEYS, NOT_FOUND, OFF, PROTECTION, READER, REPOSITORY, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW, WRITER,
-    GitHubTest, SettingsTest, private,
+    ALL, GOOD, HOOK, HOOKS, KEYS, NOT_FOUND, OFF, POLICY, PROTECTION, READER, REPOSITORY, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW,
+    WRITER, GitHubTest, SettingsTest, policy, private,
 )
 from helpers import CHECKUP, random_text
 
@@ -27,9 +27,17 @@ class ASetting(SettingsTest):
         self.assertEqual({place: finding.severity for place, finding in problems.items()}, {
             "force-push": "medium", "workflow-token": "medium", "workflow-approval": "low", "fork-approval": "low",
             "self-hosted-runners:6": "high", "secret-scanning": "medium", "push-protection": "medium",
-            "dependabot-alerts": "medium", "private-reporting": "low", "deploy-keys:8": "medium", "webhooks:9": "medium",
+            "dependabot-alerts": "medium", "private-reporting": "low", "security-policy": "low", "deploy-keys:8": "medium", "webhooks:9": "medium",
         })
-        self.assertEqual(problems["webhooks:9"].link, "https://github.com/Owner/project/settings/hooks/9")
+
+    def test_that_is_a_problem_has_a_link_to_the_page_where_it_can_be_changed(self):
+        links = {place: finding.link.removeprefix("https://github.com/Owner/project/") for place, finding in self.look(OFF).problems.items()}
+        self.assertEqual(links, {
+            "force-push": "settings/branches", "workflow-token": "settings/actions", "workflow-approval": "settings/actions", "fork-approval": "settings/actions",
+            "self-hosted-runners:6": "settings/actions/runners", "secret-scanning": "settings/security_analysis", "push-protection": "settings/security_analysis",
+            "dependabot-alerts": "settings/security_analysis", "private-reporting": "settings/security_analysis", "security-policy": "security/policy",
+            "deploy-keys:8": "settings/keys", "webhooks:9": "settings/hooks/9",
+        })
 
     def test_is_not_checked_after_any_other_answer(self):
         hidden = {**REPOSITORY, "security_and_analysis": None}
@@ -143,11 +151,34 @@ class ForcePushes(SettingsTest):
         self.assertIn("repos/Owner/project/rules/branches/a%2F..%2Fb%23%7Bbranch%7D?per_page=100", asked)
 
 
+class TheSecurityPolicy(SettingsTest):
+    def reason(self, answer):
+        seen = self.look({POLICY: answer})
+        self.assertEqual((seen.unread, seen.problems), ({"security-policy"}, {}), answer)
+        return seen.units["security-policy"].reason
+
+    def test_is_not_checked_when_an_error_comes_with_the_answer(self):
+        for errors in ([{"type": "NOT_FOUND"}], [{"message": "Something went wrong"}], [{"type": ["x"]}], [], ["x"], {}, [{}], "x", None):
+            for value in (True, False, None):
+                self.reason(policy(value, errors=errors))
+
+    def test_is_not_checked_for_the_reason_that_fits(self):
+        hidden = {"type": "NOT_FOUND", "path": ["repository"], "message": "Could not resolve to a Repository with the name 'Owner/rate-limiter'."}
+        for errors, reason in (([hidden], settings.NOT_SAID), ([{}, {"type": "FORBIDDEN"}], settings.NOT_SAID), ([{"type": "RATE_LIMITED"}], settings.NO_ANSWER),
+                               ([{"message": "Something went wrong while executing your query."}], settings.NO_ANSWER)):
+            self.assertEqual(self.reason((200, {"data": {"repository": None}, "errors": errors})), reason)
+        for answer, reason in (((0, ""), settings.NO_ANSWER), ((403, {"message": "You have exceeded a secondary rate limit"}), settings.NO_ANSWER),
+                               ((403, {"message": "Resource not accessible"}), settings.NOT_SAID), ((502, "<html>"), "HTTP 502"), (policy(None), "HTTP 200"),
+                               (policy("yes"), "HTTP 200"), ((200, {"data": None}), "HTTP 200")):
+            self.assertIn(reason, self.reason(answer))
+
+
 class ASettingThatDependsOnTheRepository(SettingsTest):
     def test_is_not_available_outside_a_public_repository_when_it_only_matters_there(self):
         for visibility in ("private", "internal"):
             seen = self.look({**OFF, "": private(visibility=visibility)})
             self.assertEqual(seen.not_here - {"secret-scanning", "push-protection"}, set(settings.ONLY_IF_PUBLIC))
+            self.assertNotIn("graphql", " ".join(self.asked))
         self.assertIn("fork-approval", self.look({**OFF, "": private(visibility=None)}).unread)
 
     def test_is_not_available_only_when_this_sign_in_could_have_seen_it(self):
@@ -244,14 +275,19 @@ class ACheckupOnGitHub(GitHubTest):
     def test_is_clear_when_every_setting_is_fine(self):
         report = self.checkup()
         self.assertEqual(report.verdict, "Clear", report.text)
-        self.assertIn("GitHub settings (gh 9.9.9): 11 of 11 settings checked", report.section("Checked"))
+        self.assertIn("GitHub settings (gh 9.9.9): 12 of 12 settings checked", report.section("Checked"))
         self.assertIn("covers only runners that are registered with this repository itself right now", report.section("Checked"))
 
     def test_only_reads_and_only_from_github(self):
         self.checkup(OFF)
         self.assertGreater(len(self.asked()), 8)
-        for line in self.asked():
-            self.assertRegex(line, r"^api --method GET --hostname github\.com --include repos/Owner/project\b")
+        policies = [line for line in self.asked() if line.endswith("graphql")]
+        self.assertEqual(policies, [
+            "api --hostname github.com --include -f query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){isSecurityPolicyEnabled}} "
+            "-f owner=Owner -f name=project graphql",
+        ])
+        for line in set(self.asked()) - set(policies):
+            self.assertRegex(line, r"^api --hostname github\.com --include --method GET repos/Owner/project\b")
         self.assertEqual(set((self.github / "telemetry").read_text("utf-8").split()), {"telemetry:false"})
 
     def test_never_shows_or_saves_what_a_key_or_an_address_holds(self):
@@ -266,14 +302,21 @@ class ACheckupOnGitHub(GitHubTest):
         report = self.checkup({**dict.fromkeys(GOOD, (500, "")), "": GOOD[""], KEYS: (200, keys)})
         self.assertEqual(len(set(re.findall(r"`deploy-keys:\d+`", report.section("New")))), 30)
         rows = report.section("Not checked").strip().splitlines()
-        self.assertEqual((len(rows), len(re.findall(r"`[a-z-]+`", rows[0]))), (1, 8), rows)
-        self.assertIn("8 not checked", report.text)
+        self.assertEqual((len(rows), len(re.findall(r"`[a-z-]+`", rows[0]))), (1, 9), rows)
+        self.assertIn("9 not checked", report.text)
+
+    def test_asks_about_the_repository_by_the_name_that_it_has_now(self):
+        renamed = {**REPOSITORY, "full_name": "Owner/renamed"}
+        self.answer({**GOOD, "": (200, renamed), POLICY: policy(False)}, "Owner/renamed")
+        report = self.checkup({"": (200, renamed)})
+        self.assertIn("https://github.com/Owner/renamed/security/policy", report.section("New"))
+        self.assertEqual(report.section("Not checked"), "")
 
     def test_says_which_settings_the_repository_does_not_have(self):
         report = self.checkup({"": private(), PROTECTION: UPGRADE, RULES: UPGRADE})
         self.assertEqual(report.verdict, "Clear", report.text)
-        self.assertIn("5 of 11 settings checked", report.section("Checked"))
-        self.assertIn("Not available: `fork-approval`, `self-hosted-runners`, `private-reporting` (they only matter in a public repository", report.section("Checked"))
+        self.assertIn("5 of 12 settings checked", report.section("Checked"))
+        self.assertIn("Not available: `fork-approval`, `self-hosted-runners`, `private-reporting`, `security-policy` (they only matter in a public repository", report.section("Checked"))
         self.assertIn("Not available: `force-push`, `secret-scanning`, `push-protection` (a private repository on this plan", report.section("Checked"))
 
 
