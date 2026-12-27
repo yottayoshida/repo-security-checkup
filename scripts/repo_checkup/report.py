@@ -21,6 +21,7 @@ WHY_FILE_GONE = (
 
 def render(source, checks, units, comparison, previous, versions):
     missing = [unit for unit in units if not unit.checked]
+    exploited = [finding for finding in comparison.to_keep() if finding.exploited]
 
     def section(title, findings, dates=False, note="", more=""):
         return _section(title, findings, {check.CHECK: check for check in checks}, dates, note, more)
@@ -31,7 +32,8 @@ def render(source, checks, units, comparison, previous, versions):
         f"**{verdict(comparison, units)}** · {len(comparison.open + comparison.not_rechecked + comparison.file_gone)} open"
         f" ({len(comparison.new)} new, {len(comparison.not_rechecked)} not rechecked, {len(comparison.file_gone)} file gone)"
         f" · {len(missing)} not checked"
-        f" · {len(comparison.newly_suppressed + comparison.suppressed)} suppressed ({len(comparison.newly_suppressed)} new)",
+        f" · {len(comparison.newly_suppressed + comparison.suppressed)} suppressed ({len(comparison.newly_suppressed)} new)"
+        + (f" · {len(exploited)} used in attacks ({sum(f.newly_exploited for f in exploited)} new)" if exploited else ""),
         "",
         f"Looked at `{plain(source.branch)}` at `{source.commit[:7]}` ({source.date}). {_baseline(previous)}",
     ]
@@ -64,9 +66,10 @@ def _section(title, findings, checks, dates, note, more):
         return []
     note = " ".join(filter(None, [note, *(getattr(check, more, "") for check in _found_by(findings, checks.values()))]))
     rows = {}
-    for finding in sorted(findings, key=lambda f: (SEVERITIES.index(f.severity), f.check, f.place, f.subject)):
+    for finding in sorted(findings, key=lambda f: (not f.exploited, SEVERITIES.index(f.severity), f.check, f.place, f.subject)):
         same_row = getattr(checks[finding.check], "same_row", lambda f: (f.check, f.unit, f.subject))
-        rows.setdefault(same_row(finding), []).append(finding)
+        # Never put one that is used in attacks on a line with others: the line would show the rating of the worst, and could leave it out.
+        rows.setdefault((bool(finding.exploited), finding.newly_exploited, same_row(finding)), []).append(finding)
     many = {}
     for key, (first, *_) in rows.items():
         if hasattr(checks[first.check], "many") and checks[first.check].many(first.subject):
@@ -86,7 +89,8 @@ def _found_by(findings, checks):
 
 def _row(group, check, dates):
     since = f", open since {min(f.first_seen for f in group)}" if dates else ""
-    return f"- **{group[0].severity}** {check.row(group)}{since}" + (f" <{group[0].link}>" if group[0].link else "")
+    mark = f", **used in attacks{' (new)' if group[0].newly_exploited else ''}**" if group[0].exploited else ""
+    return f"- **{group[0].severity}**{mark} {check.row(group)}{since}" + (f" <{group[0].link}>" if group[0].link else "")
 
 
 def _file_gone_note(findings, checks):

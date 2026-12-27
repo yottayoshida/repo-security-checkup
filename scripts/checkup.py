@@ -10,11 +10,12 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from repo_checkup import ai_files, dependencies, history, install_scripts, published, report, settings, store, tools, workflows  # noqa: E402
+from repo_checkup import ai_files, dependencies, exploited, history, install_scripts, published, report, settings, store, tools, workflows  # noqa: E402
 from repo_checkup.model import SetupError, compare, place_of  # noqa: E402
 from repo_checkup.source import Source  # noqa: E402
 
-CHECKS = (dependencies, install_scripts, workflows, ai_files, history, published, settings)
+REPORTED = (dependencies, exploited, install_scripts, workflows, ai_files, history, published, settings)
+CHECKS = tuple(check for check in REPORTED if check is not exploited)
 
 
 def main():
@@ -47,7 +48,8 @@ def checkup(repo_path):
     findings, scripts = install_scripts.leave_out_accepted(units, findings, previous)
     versions = {check.TOOL: tools.version(check.TOOL) for check in CHECKS if check.TOOL}
     comparison = compare(before, units, findings, now.date().isoformat())
-    print(report.render(source, CHECKS, units, comparison, previous, versions), end="")
+    units += exploited.mark(comparison, before, now.date())
+    print(report.render(source, REPORTED, units, comparison, previous, versions), end="")
     record = {
         "at": now.isoformat(timespec="seconds"), "repository": source.repository,
         "branch": source.branch, "commit": source.commit, "tools": versions, "scripts": scripts,

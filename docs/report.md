@@ -4,12 +4,14 @@
 
 | Result | Meaning |
 |---|---|
-| **Act now** | A problem rated high or critical is open |
-| **Review** | Other problems are open, including those without a rating |
+| **Act now** | A problem under **New** or **Still open** is rated high or critical, or marked `used in attacks` |
+| **Review** | Only other problems are under **New** or **Still open**, including those without a rating |
 | **Incomplete** | Nothing is open in what was checked, but something could not be checked, or an earlier problem could not be rechecked because its file, setting or package could not be read or is gone |
 | **Clear** | Everything the plugin recognises was checked, and nothing is open. Under **Checked** you see what that was, also when there were no dependency files or workflows |
 
-The line next to the result counts what is open, what was not checked and what was suppressed, whatever the result is.
+The line next to the result counts what is open, what was not checked, what was suppressed and, if there is any, what is marked `used in attacks`, whatever the result is.
+
+`used in attacks` stands after the rating of a vulnerability that is on [CISA's list of known exploited vulnerabilities](coverage.md#used-in-attacks). Start with those, and with malicious packages (`MAL-...`). `(new)` after it means that the problem did not have the mark at the last checkup. It can still be an old problem that is used in attacks only now. A problem without the mark can be used in attacks too.
 
 ## The sections
 
@@ -22,8 +24,8 @@ The line next to the result counts what is open, what was not checked and what w
 | No longer found | Found earlier; this run looked at the same file, commit, setting or package again and did not find it. For a key in the history this only means that the tools changed, because a commit never changes. For a key in a published package it means that the registry no longer has that version |
 | Newly suppressed | Hidden by your own settings, lists or comments for osv-scanner, zizmor, gitleaks or this plugin, and not listed as suppressed before |
 | Suppressed | Hidden the same way, and already listed as suppressed in the last checkup |
-| Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, and the packages that could not be opened or asked about |
-| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, and the version of each tool |
+| Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, the packages that could not be opened or asked about, and CISA's list when it could not be used |
+| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, the date of CISA's list and how many problems are on it, and the version of each tool |
 | Never checked by this plugin | What no checkup looks at, whatever the repository holds. **Clear** says nothing about these |
 
 ## Reminders

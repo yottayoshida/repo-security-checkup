@@ -18,6 +18,8 @@ GH_ENV = ("GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR")
 
 Result = namedtuple("Result", "code stdout stderr")
 DID_NOT_RUN = Result(None, b"", "")
+Answer = namedtuple("Answer", "status body redirect")
+TOO_LARGE = -1
 
 
 def find(name):
@@ -46,6 +48,19 @@ def git(args, *, timeout=60, stdin=None, extra_env=None):
     # Never use a bare repository that is committed inside a repository: its settings can name a program to run.
     args = ["-c", "safe.bareRepository=explicit", *args]
     return run("git", args, timeout=timeout, pass_env=GIT_ENV, extra_env={"GIT_TERMINAL_PROMPT": "0", **(extra_env or {})}, stdin=stdin)
+
+
+def curl(address, *more, accept="application/json", limit, seconds=90):
+    done = run("curl", [
+        # Never move this one: only in the first place does it keep curl from reading the settings of the user.
+        "-q", "--silent", "--globoff", "--proto", "=https", "--max-time", str(seconds), "--max-filesize", str(limit),
+        "--user-agent", "repo-security-checkup", "--header", f"Accept: {accept}",
+        "--write-out", "%{stderr}%{http_code} %{redirect_url}", *more, "--url", address,
+    ], timeout=seconds + 10)
+    if done.code == 63 or len(done.stdout) > limit:
+        return Answer(TOO_LARGE, b"", "")
+    status = re.search(r"(\d{3}) (\S*)$", done.stderr)
+    return Answer(int(status.group(1)), done.stdout, status.group(2)) if done.code == 0 and status else Answer(0, b"", "")
 
 
 def github_token():

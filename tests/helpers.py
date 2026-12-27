@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 CHECKUP = Path(__file__).resolve().parent.parent / "scripts" / "checkup.py"
@@ -35,6 +36,22 @@ jobs:
       - run: echo hello
 """
 SAFE_WORKFLOW = RISKY_WORKFLOW.replace("pull_request_target", "push")
+LOG4SHELL = "CVE-2021-44228"
+CURL = """\
+#!/bin/sh
+for last; do :; done
+case "$last" in *known_exploited*) ;; *) exec "{real}" "$@" ;; esac
+echo "$*" >> "{folder}/asked"
+[ -e "{folder}/list" ] || exit 6
+cat "{folder}/list"
+printf '200 ' >&2
+"""
+
+
+def known_exploited(*numbers, day=None):
+    rows = [{"cveID": number} for number in (LOG4SHELL, *numbers)]
+    day = day or datetime.now(timezone.utc).date()
+    return {"dateReleased": f"{day}T17:48:01.1234Z", "count": len(rows), "vulnerabilities": rows}
 
 
 def random_text(length):
@@ -113,6 +130,15 @@ class CheckupTest(unittest.TestCase):
         self._git("init", "-q", "--bare", "-b", "main", str(self.remote))
         self._git("init", "-q", "-b", "main", str(self.repo))
         self.git("remote", "add", "origin", str(self.remote))
+        # Never let these tests ask for the real list: an entry that CISA adds would change what they expect.
+        self.cisa = self.box / "cisa"
+        self.cisa.mkdir()
+        (self.cisa / "curl").write_text(CURL.format(real=shutil.which("curl"), folder=self.cisa), "utf-8")
+        (self.cisa / "curl").chmod(0o755)
+        self.exploited()
+
+    def exploited(self, *numbers):
+        (self.cisa / "list").write_text(json.dumps(known_exploited(*numbers)), "utf-8")
 
     def _git(self, *args, stdin=b""):
         settings = ("user.name=t", "user.email=t@example.com", "commit.gpgsign=false", "protocol.file.allow=always", f"core.excludesFile={os.devnull}")
@@ -173,15 +199,18 @@ class CheckupTest(unittest.TestCase):
                 (folder / tool).write_text(stand_ins[tool.replace("-", "_")], "utf-8")
                 (folder / tool).chmod(0o755)
             elif tool not in without:
-                (folder / tool).symlink_to(shutil.which(tool))
+                (folder / tool).symlink_to(self.cisa / tool if tool == "curl" else shutil.which(tool))
         others = [place for place in os.environ["PATH"].split(os.pathsep) if not any(Path(place, tool).exists() for tool in tools)]
         return os.pathsep.join([str(folder), *others, "/usr/bin", "/bin"])
 
     def check(self, repo=None, code=0, limit=240, **env):
         done = subprocess.run(
             [sys.executable, "-I", str(CHECKUP), "--repo", str(repo or self.repo)],
-            capture_output=True, text=True, env={**os.environ, "REPO_SECURITY_CHECKUP_TEST_STATE": str(self.box / ".local" / "state"), **env},
-            cwd=self.box, timeout=limit,
+            capture_output=True, text=True, cwd=self.box, timeout=limit,
+            env={
+                **os.environ, "PATH": os.pathsep.join([str(self.cisa), os.environ["PATH"]]),
+                "REPO_SECURITY_CHECKUP_TEST_STATE": str(self.box / ".local" / "state"), **env,
+            },
         )
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         path = self.repo / ".git" / "repo-security-checkup" / "last.json"

@@ -19,7 +19,7 @@ from fake_github import GH
 from fake_registry import HERE, REFS, PublishedTest, tar, wheel
 from helpers import random_text
 
-from repo_checkup import archives, gitleaks, ignore_list, manifests, published, registries  # noqa: E402
+from repo_checkup import archives, gitleaks, ignore_list, manifests, published, registries, tools  # noqa: E402
 from repo_checkup.model import Unusable
 
 CARGO = f'[package]\nname = "tool"\nversion = "1.0.0"\nrepository = "{HERE}"\n'
@@ -241,6 +241,21 @@ class AskingARegistry(PublishedTest):
         self.assertEqual((found.unread, found.asked), ({"crates.io:tool": registries.GITHUB_SILENT}, [REFS]))
         found = self.look(changes={"github": ""})
         self.assertEqual((found.unread, found.asked), ({"crates.io:tool": registries.NOT_GITHUB}, []))
+
+    def test_is_asked_for_with_these_arguments_and_no_others(self):
+        asked = []
+
+        def run(*args, **options):
+            asked.append((args, options))
+            return tools.Result(0, b"{}", "200 ")
+
+        with mock.patch.object(tools, "run", run):
+            registries.fetch("https://pypi.org/pypi/tool/json", "--head", limit=7)
+        self.assertEqual(asked, [(("curl", [
+            "-q", "--silent", "--globoff", "--proto", "=https", "--max-time", "90", "--max-filesize", "7",
+            "--user-agent", "repo-security-checkup", "--header", "Accept: application/json",
+            "--write-out", "%{stderr}%{http_code} %{redirect_url}", "--head", "--url", "https://pypi.org/pypi/tool/json",
+        ]), {"timeout": 100})])
 
     def test_sends_no_sign_in_and_reads_no_settings_of_curl(self):
         self.publish({"Cargo.toml": CARGO})
