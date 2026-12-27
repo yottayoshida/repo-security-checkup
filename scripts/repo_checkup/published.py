@@ -14,7 +14,7 @@ from .source import NO_ANSWER, PARTIAL, SHALLOW, refs_missing
 
 CHECK = "published"
 TITLE = "Published packages"
-TOOL = registries.TOOL
+TOOL = "curl"
 OWN_RULES = True
 COUNTED, LEFT_OUT = "packages", "Left out"
 

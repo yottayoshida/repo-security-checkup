@@ -54,7 +54,7 @@ The first checkup downloads lists of known vulnerabilities, up to a few hundred 
 
 | Place | What it looks for | Tool |
 |---|---|---|
-| Dependencies | Versions in your lockfiles with a known vulnerability | [osv-scanner](https://google.github.io/osv-scanner/) |
+| Dependencies | Versions in your lockfiles with a known vulnerability, marked if [used in attacks](docs/coverage.md#used-in-attacks) | [osv-scanner](https://google.github.io/osv-scanner/) and CISA's list |
 | Install scripts | npm packages that, going by the lockfile, can now run a script when installed and could not before | the plugin's own checks |
 | GitHub Actions | Mistakes in workflows that could let others run code or read your secrets | [zizmor](https://docs.zizmor.sh) |
 | Files for AI coding tools | Hooks and MCP servers that run a download or an unpinned package, permission to run any command, hidden text | the plugin's own checks |
@@ -68,7 +68,7 @@ It does not look for vulnerabilities in your own code. For that, use Anthropic's
 
 ## What it adds to the tools you have
 
-Keep Dependabot alerts and secret scanning on. This plugin tells you when they are off, looks at other places too, and adds three things:
+Keep Dependabot alerts and secret scanning on. This plugin tells you when they are off, and adds:
 
 - **It remembers.** You get one report, compared with the last one. A problem stays open until a checkup looks at the same place again and no longer finds it. A file that was renamed or cannot be read does not count as fixed.
 - **It says what was skipped.** A scanner can skip a file, and still end without an error. This plugin tests the scanners in every run with a known problem, and lists what could not be checked, with the reason.

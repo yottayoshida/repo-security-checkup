@@ -24,6 +24,17 @@ A requirements file is checked for the packages it lists. What those packages pu
 
 For a `go.mod` that names a Go version before 1.17, the indirect dependencies come from the `go.sum` beside it.
 
+### Used in attacks
+
+**`used in attacks`** in the report means that the vulnerability is on [CISA's list of known exploited vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) (KEV). CISA is the cybersecurity agency of the United States. It puts a vulnerability on the list when there is reliable evidence that somebody used it in an attack or tried to, and when it has a CVE number and a known way to fix it. The mark says nothing about an attack on you.
+
+- **What the mark changes:** the problem comes first in its section, on another line than those without the mark, and with its CVE number. It leads to **Act now** in the same way as a problem rated high, whatever its own rating is. That rating stays as it is. A problem that your settings hide, that was not rechecked or whose file is gone gets the mark too, but does not lead to **Act now**. When CISA takes a number off the list, the mark goes away.
+- **A problem without the mark can be used in attacks too.** CISA lists only what it has evidence for, and nothing without a CVE number. Under **Checked** you see how many problems were compared, and how many have no such number. A malicious package (`MAL-...`) usually has none and then gets no mark, but it is always rated critical.
+- **Can be missed:** when the advisory of a package calls the CVE number only related, not its own, there is no mark. `opencv-python` is an example: it brought a copy of libwebp with a vulnerability that is on the list. Such numbers are not used, because some of them belong to something else.
+- **Reported as not checked:** the list, when curl is not installed, or when the list cannot be downloaded, is not in the known form, lacks a vulnerability that is always on it (Log4Shell), or is more than 45 days old. The marks of the last checkup then stay. When the only problems in dependencies are hidden ones and nothing else is open, this makes the result **Incomplete**, because nobody knows whether one of them is used in attacks by now.
+- **Not checked:** whether the list really is what CISA wrote. The plugin takes it from [CISA's repository on GitHub](https://github.com/cisagov/kev-data) and relies on GitHub and https for that.
+- **Only for dependencies:** problems from the other checks are not compared, because those checks give no CVE numbers. For an action with a known vulnerability, look at the rating.
+
 ## Install scripts
 
 A package can run a script on your computer while it is installed, before you use it. That is how many malicious packages work. The checkup tells you when a package gets this ability. It reads every `package-lock.json` and `npm-shrinkwrap.json`, except below `node_modules`. It asks nobody and installs nothing.

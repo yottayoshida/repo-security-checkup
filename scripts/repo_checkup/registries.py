@@ -11,7 +11,6 @@ from . import tools
 from .model import Unusable, plain, python_name, read_json
 from .source import OUT_OF_DATE
 
-TOOL = "curl"
 LARGEST_ANSWER = 50_000_000
 LARGEST_DOWNLOAD = 50_000_000
 SECONDS_BETWEEN_CRATES = 1
@@ -44,7 +43,6 @@ GITHUB_LINK = re.compile(
 NOT_AN_OWNER = ("sponsors", "orgs", "apps", "topics", "marketplace")
 HERE, ANOTHER, UNKNOWN = "here", "another", "unknown"
 
-Answer = namedtuple("Answer", "status body redirect")
 Release = namedtuple("Release", "version links source archives proven")
 Archive = namedtuple("Archive", "address kind comparable")
 Registry = namedtuple("Registry", "newest one_version page")
@@ -64,16 +62,10 @@ def fetch(address, *more, accept="application/json", limit=LARGEST_ANSWER):
         with _crates_turn:
             time.sleep(max(0, _crates_last[0] + SECONDS_BETWEEN_CRATES - time.monotonic()))
             _crates_last[0] = time.monotonic()
-    done = tools.run(TOOL, [
-        # Never move this one: only in the first place does it keep curl from reading the settings of the user.
-        "-q", "--silent", "--globoff", "--proto", "=https", "--max-time", "90", "--max-filesize", str(limit),
-        "--user-agent", "repo-security-checkup", "--header", f"Accept: {accept}",
-        "--write-out", "%{stderr}%{http_code} %{redirect_url}", *more, "--url", address,
-    ], timeout=100)
-    if done.code == 63 or len(done.stdout) > limit:
+    answer = tools.curl(address, *more, accept=accept, limit=limit)
+    if answer.status == tools.TOO_LARGE:
         raise Unusable(TOO_LARGE)
-    status = re.search(r"(\d{3}) (\S*)$", done.stderr)
-    return Answer(int(status.group(1)), done.stdout, status.group(2)) if done.code == 0 and status else Answer(0, b"", "")
+    return answer
 
 
 def download(archive):

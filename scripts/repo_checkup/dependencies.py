@@ -99,8 +99,14 @@ def run(source, folder, earlier=()):
 
 
 def row(group):
-    labels = listed([f"{finding.label} ({finding.detail})" for finding in group], PLACES_SHOWN)
+    # Never leave out one that is used in attacks: nothing else in the report names it.
+    labels = listed([_label(finding) for finding in group], len(group) if group[0].exploited else PLACES_SHOWN)
     return f"`{group[0].subject}` in `{group[0].place}`: {labels}"
+
+
+def _label(finding):
+    numbers = [number for number in finding.exploited if number != finding.label]
+    return f"{finding.label} ({', '.join([*numbers, finding.detail])})"
 
 
 def _inventory(source):
@@ -481,6 +487,10 @@ def _finding(unit, item):
 
 def _key(package, advisory):
     return f"{package['ecosystem']}|{package['name']}|{advisory}"
+
+
+def advisories(finding):
+    return {key.rpartition("|")[2] for key in finding.keys}
 
 
 def _mark_suppressed(findings, tree):

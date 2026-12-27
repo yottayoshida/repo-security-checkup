@@ -113,6 +113,8 @@ class Finding:
     file_gone: bool = False
     # Never set this for something found in a file: the same text in another file is another problem.
     known_anywhere: bool = False
+    exploited: list = field(default_factory=list)
+    newly_exploited: bool = False
 
 
 @dataclass
@@ -167,6 +169,7 @@ def compare(previous, units, findings, today):
     for finding in findings:
         old = matched.get(id(finding))
         finding.first_seen = old.first_seen if old else today
+        finding.exploited = old.exploited if old else []
         if finding.suppressed:
             (result.suppressed if id(finding) in hidden_before else result.newly_suppressed).append(finding)
         elif old:
@@ -191,7 +194,7 @@ def compare(previous, units, findings, today):
 
 
 def verdict(comparison, units):
-    if any(f.severity in URGENT for f in comparison.open):
+    if any(f.exploited or f.severity in URGENT for f in comparison.open):
         return "Act now"
     if comparison.open:
         return "Review"
