@@ -16,19 +16,20 @@ TOOL = "gh"
 ELSEWHERE = ("", "gitlab.com", "bitbucket.org", "codeberg.org")
 
 SETTINGS = {
-    "force-push": ("medium", "branches"),
-    "workflow-token": ("medium", "actions"),
-    "workflow-approval": ("low", "actions"),
-    "fork-approval": ("low", "actions"),
-    "self-hosted-runners": ("high", "actions/runners"),
-    "secret-scanning": ("medium", "security_analysis"),
-    "push-protection": ("medium", "security_analysis"),
-    "dependabot-alerts": ("medium", "security_analysis"),
-    "private-reporting": ("low", "security_analysis"),
-    "deploy-keys": ("medium", "keys"),
-    "webhooks": ("medium", "hooks"),
+    "force-push": ("medium", "settings/branches"),
+    "workflow-token": ("medium", "settings/actions"),
+    "workflow-approval": ("low", "settings/actions"),
+    "fork-approval": ("low", "settings/actions"),
+    "self-hosted-runners": ("high", "settings/actions/runners"),
+    "secret-scanning": ("medium", "settings/security_analysis"),
+    "push-protection": ("medium", "settings/security_analysis"),
+    "dependabot-alerts": ("medium", "settings/security_analysis"),
+    "private-reporting": ("low", "settings/security_analysis"),
+    "security-policy": ("low", "security/policy"),
+    "deploy-keys": ("medium", "settings/keys"),
+    "webhooks": ("medium", "settings/hooks"),
 }
-ONLY_IF_PUBLIC = ("fork-approval", "self-hosted-runners", "private-reporting")
+ONLY_IF_PUBLIC = ("fork-approval", "self-hosted-runners", "private-reporting", "security-policy")
 # Never accept these by name alone: one that is added later would then be hidden too.
 NUMBERED = ("self-hosted-runners", "deploy-keys", "webhooks")
 # Never use one name for both: who accepts that they can skip a rule themselves did not accept that there is none.
@@ -36,12 +37,15 @@ SKIPPED = "bypass"
 ENTRY = re.compile("|".join([*(f"{name}:[0-9]+" if name in NUMBERED else name for name in SETTINGS), f"force-push:{SKIPPED}"]))
 WANTED = "a name as the report gives it with a problem, such as `dependabot-alerts`, or `deploy-keys:123` with the number"
 WORKFLOW = "actions/permissions/workflow"
+GRAPHQL = "graphql"
+POLICY = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){isSecurityPolicyEnabled}}"
 
 NOT_GITHUB = "the address of the remote does not name a repository on github.com, the only place this check can ask"
 MISSING_TOOL = "gh is not installed"
 SIGNED_OUT = "gh is not signed in to github.com, or GitHub no longer accepts the sign-in; run `gh auth login`"
 UNSEEN = "GitHub does not show this repository to the account that gh is signed in with"
 NOT_SHOWN = "GitHub does not show it to this sign-in, which usually means that it has no admin rights on the repository"
+NOT_SAID = "GitHub does not tell this sign-in whether there is one"
 NO_ANSWER = "GitHub did not answer, or asked to try again later"
 TOO_MANY = "there are more than GitHub lists at once, so only the first ones were looked at"
 ARCHIVED = "the repository is archived, where nobody can change them, so they were not looked at"
@@ -130,10 +134,13 @@ def _results(answer):
 
 
 def _ask(name, path=""):
-    done = tools.run(
-        TOOL, ["api", "--method", "GET", "--hostname", "github.com", "--include", f"repos/{name}/{path}".rstrip("/")],
-        timeout=30, pass_env=tools.GH_ENV,
-    )
+    if path == GRAPHQL:
+        owner, short = name.split("/")
+        # Never use `-F` here: gh would send a name such as `2048` as a number, and GitHub refuses that.
+        question = ["-f", f"query={POLICY}", "-f", f"owner={owner}", "-f", f"name={short}", GRAPHQL]
+    else:
+        question = ["--method", "GET", f"repos/{name}/{path}".rstrip("/")]
+    done = tools.run(TOOL, ["api", "--hostname", "github.com", "--include", *question], timeout=30, pass_env=tools.GH_ENV)
     head, _, body = done.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
     status = re.match(rb"HTTP/\S+ (\d{3})\b", head)
     try:
@@ -183,6 +190,18 @@ def _alerts(answer):
     if answer.status == 404 and _message(answer) == "Vulnerability alerts are disabled.":
         return Result([("", "GitHub does not tell you when a dependency has a known vulnerability")])
     return Result(unread=_why(answer))
+
+
+def _policy(answer):
+    shown = _shown(answer)
+    if isinstance(shown, dict) and "errors" in shown:
+        # Never look at the value beside an error: GitHub gives status 200 for a question that failed, too.
+        errors = shown["errors"] if isinstance(shown["errors"], list) else []
+        return Result(unread=NOT_SAID if any(_get(error, "type") in ("NOT_FOUND", "FORBIDDEN") for error in errors) else NO_ANSWER)
+    label = "GitHub finds no security policy, such as a `SECURITY.md`, to tell people how to report a vulnerability"
+    result = _switch(answer, (True,), False, label, "data", "repository", "isSecurityPolicyEnabled")
+    # Never give the usual reason here: it blames missing admin rights, and everybody may see this.
+    return result._replace(unread=NOT_SAID) if result.unread == NOT_SHOWN else result
 
 
 def _force_push(branch, protection, rules, ask):
@@ -268,6 +287,7 @@ JUDGES = {
     "dependabot-alerts": ("vulnerability-alerts", _alerts),
     "private-reporting": ("private-vulnerability-reporting", lambda answer: _switch(
         answer, (True,), False, "nobody can report a vulnerability to you privately on GitHub", "enabled")),
+    "security-policy": (GRAPHQL, _policy),
     "deploy-keys": ("keys?per_page=100", partial(_each, judge=_deploy_key)),
     "webhooks": ("hooks?per_page=100", partial(_each, judge=_webhook)),
 }
@@ -276,7 +296,7 @@ JUDGES = {
 def _finding(unit, repository, name, number, label):
     severity, page = SETTINGS[name]
     entry = f"{name}:{number}" if number else name
-    link = f"https://github.com/{repository['full_name']}/settings/{page}"
+    link = f"https://github.com/{repository['full_name']}/{page}"
     return Finding(
         check=CHECK, unit=unit.name, part=number, severity=severity, subject=entry, label=label, place=entry,
         # Never use the name of the repository here: it changes with a rename, and another repository can get it.

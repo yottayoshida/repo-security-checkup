@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -16,7 +17,7 @@ from repo_checkup import settings, tools  # noqa: E402
 PROTECTION, RULES = "branches/main/protection", "rules/branches/main?per_page=100"
 WORKFLOW, FORKS = "actions/permissions/workflow", "actions/permissions/fork-pr-contributor-approval"
 RUNNERS, ALERTS, REPORTING = "actions/runners?per_page=100", "vulnerability-alerts", "private-vulnerability-reporting"
-KEYS, HOOKS = "keys?per_page=100", "hooks?per_page=100"
+KEYS, HOOKS, POLICY = "keys?per_page=100", "hooks?per_page=100", "graphql"
 SCANNING = {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}
 REPOSITORY = {
     "id": 42, "full_name": "Owner/project", "default_branch": "main", "visibility": "public", "archived": False,
@@ -28,6 +29,12 @@ HOOK = {"id": 9, "active": True, "config": {"url": "https://example.com/hook", "
 NOT_FOUND = (404, {"message": "Not Found"})
 UNPROTECTED = (404, {"message": "Branch not protected"})
 UPGRADE = (403, {"message": "Upgrade to GitHub Pro or make this repository public to enable this feature."})
+
+
+def policy(value, **beside):
+    return 200, {"data": {"repository": {"isSecurityPolicyEnabled": value}}, **beside}
+
+
 GOOD = {
     "": (200, REPOSITORY),
     PROTECTION: (200, {"allow_force_pushes": {"enabled": False}, "enforce_admins": {"enabled": True}}),
@@ -39,6 +46,7 @@ GOOD = {
     REPORTING: (200, {"enabled": True}),
     KEYS: (200, [READER]),
     HOOKS: (200, [HOOK]),
+    POLICY: policy(True),
 }
 OFF = {
     "": (200, {**REPOSITORY, "security_and_analysis": {name: {"status": "disabled"} for name in SCANNING}}),
@@ -50,6 +58,7 @@ OFF = {
     REPORTING: (200, {"enabled": False}),
     KEYS: (200, [READER, WRITER]),
     HOOKS: (200, [{**HOOK, "config": {**HOOK["config"], "insecure_ssl": "1"}}]),
+    POLICY: policy(False),
 }
 ALL = set(settings.SETTINGS)
 GH = """\
@@ -57,8 +66,9 @@ GH = """\
 echo "telemetry:$GH_TELEMETRY" >> "{folder}/telemetry"
 [ "$1" = --version ] && echo "gh version 9.9.9" && exit 0
 [ "$1" = api ] || exit 1
-for last; do :; done
+for last; do case "$last" in owner=*) owner=${{last#owner=}} ;; name=*) name=${{last#name=}} ;; esac; done
 echo "$*" >> "{folder}/asked"
+[ "$last" = graphql ] && last="repos/$owner/$name/graphql"
 answer="{folder}/$last.answer"
 [ -e "$answer" ] || exit 1
 cat "$answer"
@@ -83,7 +93,9 @@ class SettingsTest(unittest.TestCase):
 
     def gh(self, tool, args, **options):
         self.asked.append(" ".join(args))
-        answer = self.answers.get(args[-1][len("repos/Owner/project"):].lstrip("/"), NOT_FOUND)
+        given = dict(arg.split("=", 1) for flag, arg in zip(args, args[1:]) if flag == "-f")
+        name, path = ("{owner}/{name}".format(**given), POLICY) if args[-1] == POLICY else re.fullmatch(r"repos/([^/]+/[^/]+)/?(.*)", args[-1]).groups()
+        answer = self.answers.get(path, NOT_FOUND) if name == "Owner/project" else NOT_FOUND
         return tools.Result(int(answer[0] // 100 != 2), response(*answer), "")
 
     def look(self, answers=(), ignore="", host="github.com", github="Owner/project", gh=None, installed=True):
