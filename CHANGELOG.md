@@ -4,6 +4,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
+The plugin now tells you when a version of your package was published that your repository does not know, and ten problems of 0.1.0 are fixed.
+
+If you have 0.1.0, run `claude plugin update repo-security-checkup@repo-security-checkup`, and start Claude Code again.
+
 ### Added
 
 - `unknown-version`: a new stable version of your package on npm or crates.io is a problem when the repository has no tag and no commit for it. Before, a version that somebody published with your own account looked like one of yours.
@@ -44,5 +50,6 @@ If you installed the plugin before this release, an update does not bring the ne
 - A problem found earlier stays open until a run looks at its file, commit, setting or package again, or at the file it moved to, and does not find it.
 - A reminder: when you start or resume Claude Code in a terminal, in any folder, it tells you if a repository that you checked on this computer had its last checkup 30 or more days ago.
 
-[Unreleased]: https://github.com/yottayoshida/repo-security-checkup/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/yottayoshida/repo-security-checkup/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/yottayoshida/repo-security-checkup/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yottayoshida/repo-security-checkup/releases/tag/v0.1.0
