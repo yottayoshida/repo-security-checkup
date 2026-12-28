@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 
-from . import archives, gitleaks, ignore_list, manifests, registries, tools
+from . import archives, gitleaks, ignore_list, manifests, publishers, registries, tools
 from .model import UNNAMED, Finding, Unit, Unusable, digest, plain
 from .source import NO_ANSWER, PARTIAL, SHALLOW, refs_missing
 
@@ -19,11 +19,11 @@ OWN_RULES = True
 COUNTED, LEFT_OUT = "packages", "Left out"
 
 PRIVATE_FILE, STRAY, PROVENANCE = "private-file", "stray-file", "provenance"
-FILES, PROOF = "files", "proof"
+FILES, PROOF, PUBLISHERS = "files", "proof", "publishers"
 
 ENTRY = re.compile(
     rf"({manifests.REGISTRY}):(@[\w.~-]+/)?[\w.~-]+"
-    rf"(:{PROVENANCE}|:{STRAY}:\S+|@[^:\s]+:{PRIVATE_FILE}:\S+|@[^:\s]+:(?!{STRAY}:|{PRIVATE_FILE}:)[a-z0-9-]+:\S+:\d+)"
+    rf"(:{PROVENANCE}|:{STRAY}:\S+|{publishers.ENTRY}|@[^:\s]+:{PRIVATE_FILE}:\S+|@[^:\s]+:(?!{STRAY}:|{PRIVATE_FILE}:)[a-z0-9-]+:\S+:\d+)"
 )
 WANTED = "a line as the report gives it with a problem, such as `npm:name:provenance`"
 
@@ -44,6 +44,9 @@ VERSION_FILE = re.compile(r"""(?m)^[ \t]*(?:version[-_]file|versionfile_source|w
 MISSING_TOOL = "{} is not installed"
 UNFINISHED = "the checkup did not get to the end of it"
 NOT_THERE, GONE = "not on the registry", "no longer on the registry"
+ONLY_PUBLISHERS = "only who published it"
+NOBODY_TO_ASK = "no manifest says any more that it is published, and nobody can be asked about it without a sign-in"
+LOOK_YOURSELF = "whoever published a version can cause this, so look at the newest versions and who published them on the page of the registry"
 ANOTHER_REPOSITORY = "the registry says that it comes from another repository"
 NO_LINK = "the registry does not say which repository it comes from, so it may be a package of someone else"
 NOTHING_IN_COMMON = "none of its files is in the repository, so the files that do not belong there cannot be told apart"
@@ -51,7 +54,7 @@ NOT_LISTED = "git did not list everything that is on the remote"
 MISSED_PLANTED = "gitleaks failed, or passed over some of its files"
 
 
-def run(source, folder, earlier=()):
+def run(source, folder, earlier, known):
     entries, note = ignore_list.read(source, CHECK, ENTRY, WANTED)
     ignored = set(map(digest, entries))
     units, named, before = [], defaultdict(list), defaultdict(list)
@@ -64,25 +67,30 @@ def run(source, folder, earlier=()):
     for finding in earlier:
         before[finding.unit].append(finding)
     packages = []
-    for place in sorted({*named, *before}):
+    for place in sorted({*named, *before, *known}):
         registry, _, name = place.partition(":")
         manifest = min(named[place], key=lambda one: (one.left_out != "", one.unread != ""), default=None)
         if registry not in registries.REGISTRIES or not manifests.NAMES[registry].fullmatch(name):
             continue
         unit = Unit(CHECK, registry, place, shown=place, ignored=ignored)
         units.append(unit)
-        # Never leave a package out while a problem of it is open: what the manifest says now does not take back what was published.
-        if manifest and not before[place] and (manifest.left_out or manifest.unread):
+        # Never leave a package out while a problem of it is open, or once its publishers are known:
+        # what the manifest says now does not take back what was published.
+        if manifest and not before[place] and place not in known and (manifest.left_out or manifest.unread):
             unit.not_here = manifest.left_out
             unit.reason = manifest.unread
         else:
-            packages.append(Package(registry, name, unit, before[place], manifest))
+            packages.append(Package(registry, name, unit, before[place], manifest, publishers.Known(**known[place]) if place in known else None))
     # Never keep them in the order of their names: when the time runs out, the ones that matter most must have had their turn.
-    packages.sort(key=lambda package: (not package.earlier, package.place.count("/") + (package.place != ""), package.name))
+    packages.sort(key=lambda package: (not package.earlier, not package.whole, package.place.count("/") + (package.place != ""), package.name))
     findings = _look_at(source, folder, packages)
+    known.update({package.unit.name: package.known._asdict() for package in packages if package.known is not None})
     if units:
         read = [f"`{package.unit.name}` {package.read} ({package.held} of them in the repository)" for package in packages if package.read]
-        units[0].note = ". ".join(filter(None, [f"Files read: {', '.join(read)}" if read else "", note]))
+        first = [package.first_look for package in packages if package.first_look]
+        units[0].note = ". ".join(filter(None, [
+            f"Files read: {', '.join(read)}" if read else "", f"{publishers.FIRST_LOOK}: {'; '.join(first)}" if first else "", note,
+        ]))
     return units, findings
 
 
@@ -94,7 +102,7 @@ def _look_at(source, folder, packages):
     problem = problem or home.problem
     if problem:
         for package in packages:
-            package.unit.not_checked(problem)
+            package.conclude(problem)
         return []
     contents = Contents(source)
     with ThreadPoolExecutor(4) as pool:
@@ -128,16 +136,20 @@ class Contents:
 
 
 class Package:
-    def __init__(self, registry, name, unit, earlier, manifest):
+    def __init__(self, registry, name, unit, earlier, manifest, known):
         self.registry, self.name, self.unit, self.earlier = registry, name, unit, earlier
+        self.known, self.first_look = known, ""
         self.manifest = manifest.text if manifest else ""
         self.place = posixpath.dirname(manifest.path) if manifest else ""
         self.findings = {}
         self.read = self.held = 0
-        old = {finding.part for finding in earlier} - {FILES, PROOF}
+        old = {finding.part for finding in earlier} - {PUBLISHERS}
+        self.whole = bool(old or manifest and not manifest.left_out and not manifest.unread)
+        self.unread = manifest.unread if manifest and not self.whole else ""
+        self.old_versions = sorted(old - {FILES, PROOF})
         # Never start a part as looked at: whatever is forgotten on the way must keep its problems open.
-        self.parts = dict.fromkeys([PROOF, *([] if registry == "npm" else [FILES]), *sorted(old)], UNFINISHED)
-        self.old_versions = sorted(old)
+        inside = [PROOF, *([] if registry == "npm" else [FILES]), *self.old_versions] if self.whole else []
+        self.parts = dict.fromkeys([*([] if registry == "pypi" else [PUBLISHERS]), *inside], UNFINISHED)
 
     @contextmanager
     def _looking_at(self, *parts, unexpected=UNFINISHED):
@@ -154,48 +166,89 @@ class Package:
     def look(self, home, contents, folder):
         release = None
         with self._looking_at(*self.parts, unexpected=registries.NOT_UNDERSTOOD):
-            release = self._newest(home)
+            release = self._newest()
         if release:
-            self.unit.shown = f"{self.unit.name} {release.version}"
-            self.parts.update(dict.fromkeys([release.version, *self.parts], UNFINISHED))
-            with self._looking_at(PROOF, unexpected=registries.NOT_UNDERSTOOD):
-                if not release.proven():
-                    self._add(PROOF, PROVENANCE, "low", f"{self.unit.name}:{PROVENANCE}", f"the registry does not show which workflow built {release.version}")
-            files = []
-            with self._looking_at(release.version):
-                files = self._open(release, contents)
-                self._find_secrets(release.version, [(path, body) for _, path, body, held in files if not held], folder)
-            if FILES in self.parts:
-                with self._looking_at(FILES):
-                    if not files:
-                        raise Unusable(self.parts[release.version])
-                    self._find_strays([file[1:] for file in files if file[0]], contents, folder)
-            self._repeat(release.version)
-            for version in self.old_versions:
-                if version != release.version:
-                    with self._looking_at(version):
-                        if registries.has(self.registry, self.name, version):
-                            self._repeat(version)
+            self.unit.shown = f"{self.unit.name} {release.version if self.whole else f'({ONLY_PUBLISHERS})'}"
+            self.parts.update(dict.fromkeys(self.parts, UNFINISHED))
+            if self.known is not None:
+                self._see_who_published(release, home)
+            if self.whole and self._is_ours(release, home):
+                if self.known is None and PUBLISHERS in self.parts:
+                    self._see_who_published(release, home)
+                self._look_inside(release, contents, folder)
         if not self.unit.not_here:
-            reasons = dict.fromkeys(filter(None, self.parts.values()))
-            self.unit.not_checked("; ".join(reasons), {UNNAMED}, {part for part, reason in self.parts.items() if not reason})
+            self.conclude(*dict.fromkeys(filter(None, self.parts.values())))
         return self.findings.values()
 
-    def _newest(self, home):
+    def conclude(self, *reasons):
+        if set(reasons) & registries.NOBODY_IS_TOLD and not (self.whole or self.earlier or self.unread):
+            # Never list it as not checked: no manifest is left that could be put right.
+            self.unit.not_here = NOBODY_TO_ASK
+        else:
+            caused = self.known is not None and self.parts.get(PUBLISHERS) in (registries.NOT_UNDERSTOOD, registries.TOO_LARGE)
+            reason = "; ".join(filter(None, [self.unread, *reasons, LOOK_YOURSELF if caused else ""]))
+            self.unit.not_checked(reason, {UNNAMED}, {part for part, problem in self.parts.items() if not problem})
+
+    def _newest(self):
         release = registries.REGISTRIES[self.registry].newest(self.name)
-        if release is None:
-            if self.earlier:
-                self.unit.shown = f"{self.unit.name} ({GONE})"
-            else:
-                self.unit.not_here = NOT_THERE
-            return None
-        whose = home.owns(release)
-        if whose == registries.HERE:
-            return release
-        if whose == registries.ANOTHER and not self.earlier and not home.is_named_in(self.manifest):
-            self.unit.not_here = ANOTHER_REPOSITORY
-            return None
-        raise Unusable(ANOTHER_REPOSITORY if whose == registries.ANOTHER else NO_LINK)
+        if release is None and self.earlier:
+            self.unit.shown = f"{self.unit.name} ({GONE})"
+        elif release is None:
+            self.unit.not_here = NOT_THERE if self.known is None else GONE
+        return release
+
+    def _is_ours(self, release, home):
+        others = [part for part in self.parts if part != PUBLISHERS or self.known is None]
+        whose = ""
+        with self._looking_at(*others, unexpected=registries.NOT_UNDERSTOOD):
+            whose = home.owns(release)
+            if whose == registries.ANOTHER and self.known is None and not self.earlier and not home.is_named_in(self.manifest):
+                self.unit.not_here = ANOTHER_REPOSITORY
+            elif whose != registries.HERE:
+                raise Unusable(ANOTHER_REPOSITORY if whose == registries.ANOTHER else NO_LINK)
+        return whose == registries.HERE
+
+    def _see_who_published(self, release, home):
+        with self._looking_at(PUBLISHERS, unexpected=registries.NOT_UNDERSTOOD):
+            history = publishers.History(self.unit.name, release.history(), home.is_here)
+            reported = {key for finding in self.earlier if finding.part == PUBLISHERS for key in finding.keys}
+            if self.known is None:
+                self.known, self.first_look = history.first_look()
+            self._explain_removal(*self.old_versions)
+            found, known = history.problems(self.known, reported, self.unit.ignored)
+            for problem in found:
+                self._add(PUBLISHERS, problem.subject, publishers.SEVERITY[problem.subject], problem.entry, problem.label, shown=problem.shown, also=[problem.shown])
+            if history.doubt:
+                raise Unusable(history.doubt)
+            self.known = known
+
+    def _explain_removal(self, *versions):
+        removals = [digest(publishers.entry(self.unit.name, version, publishers.REMOVED)) for version in versions]
+        self.known = self.known._replace(ids=list(dict.fromkeys([*self.known.ids, *removals])))
+
+    def _look_inside(self, release, contents, folder):
+        self.parts.update(dict.fromkeys([release.version, *(part for part in self.parts if part != PUBLISHERS)], UNFINISHED))
+        with self._looking_at(PROOF, unexpected=registries.NOT_UNDERSTOOD):
+            if not release.proven():
+                self._add(PROOF, PROVENANCE, "low", f"{self.unit.name}:{PROVENANCE}", f"the registry does not show which workflow built {release.version}")
+        files = []
+        with self._looking_at(release.version):
+            files = self._open(release, contents)
+            self._find_secrets(release.version, [(path, body) for _, path, body, held in files if not held], folder)
+        if FILES in self.parts:
+            with self._looking_at(FILES):
+                if not files:
+                    raise Unusable(self.parts[release.version])
+                self._find_strays([file[1:] for file in files if file[0]], contents, folder)
+        self._repeat(release.version)
+        for version in self.old_versions:
+            if version != release.version:
+                with self._looking_at(version):
+                    if registries.has(self.registry, self.name, version):
+                        self._repeat(version)
+                    elif self.known is not None:
+                        # Never leave this for the next run: the problem that explains why it was removed is closed by then.
+                        self._explain_removal(version)
 
     def _open(self, release, contents):
         if contents.problem:
@@ -279,7 +332,7 @@ def _folders(path):
 
 
 def many(subject):
-    return subject != PROVENANCE
+    return subject not in (PROVENANCE, publishers.NEW)
 
 
 def same_row(finding):

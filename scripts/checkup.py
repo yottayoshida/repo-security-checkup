@@ -38,11 +38,13 @@ def checkup(repo_path):
     previous = store.load(source.common_dir)
     now = datetime.now(timezone.utc)
     before = previous["findings"] if previous else []
+    known_publishers = dict(previous.get("publishers", {})) if previous else {}
     units, findings = list(source.units), []
     for check in CHECKS:
         with tempfile.TemporaryDirectory(prefix="repo-checkup-") as folder:
             earlier = [finding for finding in before if finding.check == check.CHECK]
-            more_units, more_findings = check.run(source, Path(folder).resolve(), earlier)
+            more = (known_publishers,) if check is published else ()
+            more_units, more_findings = check.run(source, Path(folder).resolve(), earlier, *more)
             units += more_units
             findings += more_findings
     findings, scripts = install_scripts.leave_out_accepted(units, findings, previous)
@@ -52,7 +54,7 @@ def checkup(repo_path):
     print(report.render(source, REPORTED, units, comparison, previous, versions), end="")
     record = {
         "at": now.isoformat(timespec="seconds"), "repository": source.repository,
-        "branch": source.branch, "commit": source.commit, "tools": versions, "scripts": scripts,
+        "branch": source.branch, "commit": source.commit, "tools": versions, "scripts": scripts, "publishers": known_publishers,
     }
     try:
         store.save(source.common_dir, record, comparison.to_keep())
