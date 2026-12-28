@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - When problems with different ratings share a line, each one shows its own.
 - When the very first result cannot be saved, the error no longer says that the next checkup compares with an older one.
 - Only one checkup of a clone runs at a time, also from several worktrees. Before, one that asked your remote earlier and ended later replaced the newer result with its older one. Version 0.1.0 does not know about this and can still do it.
+- In a clone that keeps its data in another folder (`git clone --separate-git-dir`), the reminder no longer stops when you delete the worktree in which you made the last checkup. It goes on with any other folder in which you made a checkup or started Claude Code, from this version on. With several worktrees, it can now name another one than the last that you checked.
+- A git that answers slowly no longer stops the reminder for all repositories.
+- When the list for reminders cannot be read, the reminder still comes for the repository in which you start Claude Code. Before, there was only an error.
 - The documents say where the last result is in a linked worktree and other clones without a `.git` folder, and that starting over counts for every worktree. They also say what `nothing to check` leaves open.
 
 ## [0.1.0] - 2026-12-28

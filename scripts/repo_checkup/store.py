@@ -83,7 +83,9 @@ def save(common_dir, data, findings):
 
 def remember(common_dir, folder):
     # Never keep all clones in one file: when two checkups end together, one would write the list without the other.
-    _write(_list(), digest(ascii(str(common_dir))), json.dumps([str(common_dir), str(folder)]))
+    # Never keep only one folder of a clone either: it can be a worktree, and when that is deleted, nothing would lead to the clone any more.
+    entry = json.dumps([str(common_dir), str(folder)])
+    _write(_list(), digest(entry), entry)
 
 
 def clones():

@@ -24,7 +24,7 @@ The result holds what the report holds, the names of all npm packages that could
 
 Only one checkup of a clone runs at a time, also when they start in different worktrees, so an older result never replaces a newer one. The second one stops and says why. Clones that are apart do not wait for each other. This works with a lock on the folder with the git data. Where that folder cannot be locked, such as on some network drives, both run, and each says that this can happen. Nothing says so when the lock does not reach the other checkup. That can happen when it runs on another computer or in a container, and it always does with version 0.1.0, which does not look for the lock.
 
-The folder of every repository that you checked is listed in `~/.local/state/repo-security-checkup/`, so that the [reminder](report.md#reminders) can find it. The list holds nothing but those folders. It stays when you delete a clone or remove the plugin. You can delete it at any time; a repository is listed again after its next checkup, or when you start Claude Code in it.
+Every folder in which you checked a repository is listed in `~/.local/state/repo-security-checkup/`, so that the [reminder](report.md#reminders) can find it. The list holds nothing but those folders and, where the reminder needs them, others of the same clone in which you started Claude Code. It stays when you delete a clone or a worktree, or remove the plugin. You can delete it at any time; a repository is listed again after its next checkup, or when you start Claude Code in it.
 
 Two of the tools also keep files of their own outside the repository: osv-scanner its vulnerability lists, zizmor its answers from GitHub.
 
@@ -36,6 +36,6 @@ To start over, move [the folder with the last result](#what-is-saved) away. This
 
 ## What runs on its own
 
-When you start or resume a session, one script of this plugin runs. It reads the list of folders and the date of each last result, and asks git which repository the current folder, and sometimes a folder on the list, belongs to. If that repository has a last result but is not on the list, the script adds it. It asks nothing on the network. The reminder is shown to you and is not sent to Claude.
+When you start or resume a session, one script of this plugin runs. It reads the list of folders, the `.git` file in each of them, and the date of each last result, and asks git which repository the current folder belongs to. If that repository has a last result but is not on the list, the script adds the folder. It also does so when the repository is on the list only with other folders and keeps its data outside of them. It asks nothing on the network. The reminder is shown to you and is not sent to Claude.
 
 A checkup never starts on its own.

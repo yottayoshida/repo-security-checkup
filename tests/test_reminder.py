@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest import mock
 
 from fake_session import PLUGIN, ReminderTest
+
+import reminder
 
 UNREADABLE = "its last result cannot be read"
 
@@ -65,7 +70,7 @@ exit 1
         self.checked(self.repo, listed=False, days=45)
         (self.box / ".local").mkdir()
         (self.box / ".local" / "state").write_text("not a folder")
-        self.assertIn("did not work: internal error (NotADirectoryError at ", self.start())
+        self.assertIn("The list for reminders could not be read (NotADirectoryError at ", self.start())
         (self.box / ".local" / "state").unlink()
         (self.box / ".local" / "state").mkdir(mode=0o500)
         self.assertEqual(self.start(), "")
@@ -74,6 +79,116 @@ exit 1
         self.assertIn("~/work could not be put on the list for reminders (PermissionError at ", said)
         self.checked(self.repo, listed=False, days=1)
         self.assertTrue(self.start(self.repo).startswith("~/work could not be put on the list"))
+
+    def test_comes_in_the_clone_itself_when_the_list_cannot_be_read(self):
+        self.checked(self.repo, days=45)
+        self.checked(self.new_clone("other"), days=40)
+        folder = self.box / ".local" / "state" / "repo-security-checkup" / "clones"
+        self.addCleanup(folder.chmod, 0o700)
+        folder.chmod(0o000)
+        self.assertTrue(self.start().startswith("The list for reminders could not be read (PermissionError at "))
+        said = self.start(self.repo)
+        self.assertIn("due: ~/work (last one 45 days ago).", said)
+        self.assertIn("The list for reminders could not be read (PermissionError at ", said)
+        self.assertNotIn("could not be put on the list", said)
+        folder.chmod(0o400)
+        self.assertEqual(self.start(), "")
+        said = self.start(self.repo)
+        self.assertIn("due: ~/work (last one 45 days ago).", said)
+        self.assertIn("~/work could not be put on the list for reminders (PermissionError at ", said)
+        folder.chmod(0o700)
+        for place in (self.repo, self.elsewhere):
+            self.assertEqual(self.start(place).splitlines()[0], "Security checkup due: ~/work (last one 45 days ago), ~/other (last one 40 days ago).")
+
+    def test_names_another_folder_that_was_checked_before_one_that_was_not(self):
+        for number in range(4):
+            tree = self.box / f"tree-{number}"
+            self.git("worktree", "add", "-q", "--detach", str(tree))
+            self.checked(tree, days=45)
+        for _ in range(3):
+            named = re.search(r"due: ~/(tree-\d) \(last one 45 days ago\)\.", self.start())
+            self.assertTrue(named, self.start())
+            shutil.rmtree(self.box / named.group(1))
+        self.assertIn("due: ~/tree-", self.start())
+
+    def test_still_comes_after_the_worktree_that_was_checked_last_is_deleted(self):
+        apart, tree = self.box / "apart", self.box / "tree"
+        self._git("init", "-q", "--separate-git-dir", str(self.box / "apart.git"), str(apart))
+        self._git("-C", str(apart), "commit", "-q", "--allow-empty", "-m", "x")
+        self._git("-C", str(apart), "worktree", "add", "-q", str(tree))
+        self.checked(apart, days=46)
+        self.checked(tree, days=45)
+        self.assertEqual(self.start().count("days ago"), 1)
+        shutil.rmtree(tree)
+        self.assertIn("due: ~/apart (last one 45 days ago).", self.start())
+        self.new_clone("tree")
+        self.assertIn("due: ~/apart (last one 45 days ago).", self.start())
+        shutil.rmtree(apart)
+        self.assertEqual(self.start(), "")
+
+    def apart_with(self, *trees):
+        apart = self.box / "apart"
+        self._git("init", "-q", "--separate-git-dir", str(self.box / "apart.git"), str(apart))
+        self._git("-C", str(apart), "commit", "-q", "--allow-empty", "-m", "x")
+        for tree in trees:
+            self._git("-C", str(apart), "worktree", "add", "-q", "--detach", str(tree))
+        return apart
+
+    def test_still_comes_for_a_worktree_that_was_put_on_the_list_by_a_session_in_it(self):
+        tree, moved = self.box / "tree", self.box / "moved"
+        apart = self.apart_with(tree)
+        self.checked(apart, days=46)
+        self.checked(tree, listed=False, days=45)
+        self._git("-C", str(apart), "worktree", "move", str(tree), str(moved))
+        self.assertIn("due: ~/apart (last one 45 days ago).", self.start(moved))
+        shutil.rmtree(apart)
+        self.assertIn("due: ~/moved (last one 45 days ago).", self.start())
+
+    def test_comes_for_every_way_in_which_a_folder_can_name_its_data(self):
+        odd, linked = self.box / "odd", self.box / "linked"
+        self._git("init", "-q", "--separate-git-dir", str(self.box / "a\nb.git"), str(odd))
+        self._git("-C", str(self.apart_with(linked)), "commit", "-q", "--allow-empty", "-m", "x")
+        data = Path((linked / ".git").read_text().removeprefix("gitdir: ").strip())
+        (linked / ".git").unlink()
+        (linked / ".git").symlink_to(data)
+        for folder in (odd, linked):
+            with self.subTest(folder.name):
+                self.checked(folder, days=45)
+                self.assertIn(f"due: ~/{folder.name} (last one 45 days ago).", self.start())
+                self.checked(folder, days=0)
+
+    def test_comes_in_a_folder_on_the_list_also_when_that_cannot_be_seen_from_its_files(self):
+        self.checked(self.apart_with(), days=45)
+        with mock.patch.dict(os.environ, HOME=str(self.box)), mock.patch.object(reminder, "belongs", return_value=False):
+            self.assertEqual(reminder.checked_clones(self.box / "apart"), ({self.box / "apart.git": self.box / "apart"}, []))
+
+    def test_never_asks_git_about_the_folders_on_the_list(self):
+        trees = [self.box / f"tree-{number}" for number in range(3)]
+        apart = self.apart_with(*trees)
+        self.checked(self.repo, days=45)
+        for folder in (apart, *trees):
+            self.checked(folder, days=45)
+        shutil.rmtree(apart)
+        self.assertEqual(self.clones_and_questions(), (2, 0))
+        shutil.rmtree(self.box / "apart.git")
+        self.assertEqual(self.clones_and_questions(), (1, 0))
+
+    def clones_and_questions(self):
+        with mock.patch.dict(os.environ, HOME=str(self.box)), mock.patch.object(reminder, "git_path", wraps=reminder.git_path) as asked:
+            found, _ = reminder.checked_clones(self.elsewhere)
+        return len(found), sum(call.args[0] != self.elsewhere for call in asked.call_args_list)
+
+    def test_comes_for_the_folders_on_the_list_when_git_does_not_answer(self):
+        trees = [self.box / f"tree-{number}" for number in range(4)]
+        self.checked(self.apart_with(*trees), days=45)
+        for tree in trees:
+            self.checked(tree, days=45)
+        shutil.rmtree(self.box / "apart")
+        slow = self.box / "bin" / "git"
+        slow.parent.mkdir()
+        slow.write_text("#!/bin/sh\nexec sleep 30\n")
+        slow.chmod(0o755)
+        self.assertRegex(self.start(trees[0], PATH=f"{slow.parent}:{os.environ['PATH']}"), r"due: ~/tree-\d \(last one 45 days ago\)\.")
 
     def test_never_names_a_folder_where_another_repository_is_now(self):
         self.git("worktree", "add", "-q", str(self.box / "tree"))
