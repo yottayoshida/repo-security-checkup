@@ -9,6 +9,7 @@ import string
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -207,15 +208,30 @@ class CheckupTest(unittest.TestCase):
         written = re.search(rf"`({command} [^`]+)`", advice).group(1)
         return subprocess.run(written, shell=True, cwd=folder, check=True, capture_output=True, text=True).stdout.strip()
 
-    def check(self, repo=None, code=0, limit=240, **env):
-        done = subprocess.run(
-            [sys.executable, "-I", str(CHECKUP), "--repo", str(repo or self.repo)],
-            capture_output=True, text=True, cwd=self.box, timeout=limit,
-            env={
+    def _call(self, repo, env):
+        return {
+            "args": [sys.executable, "-I", str(CHECKUP), "--repo", str(repo or self.repo)], "text": True, "cwd": self.box,
+            "env": {
                 **os.environ, "PATH": os.pathsep.join([str(self.cisa), os.environ["PATH"]]),
                 "REPO_SECURITY_CHECKUP_TEST_STATE": str(self.box / ".local" / "state"), **env,
             },
-        )
+        }
+
+    def start_and_stop_at_the_remote(self):
+        script = self.box / f"upload-{random_text(6)}"
+        asked, go_on = script.with_suffix(".asked"), script.with_suffix(".go")
+        script.write_text(f'#!/bin/sh\nmkdir "{asked}" 2>/dev/null && while [ -e "{asked}" ] && [ ! -e "{go_on}" ]; do sleep 0.1; done\nexec git-upload-pack "$@"\n', "utf-8")
+        script.chmod(0o755)
+        self.git("config", "remote.origin.uploadpack", str(script))
+        running = subprocess.Popen(**self._call(None, {}), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.addCleanup(running.communicate)
+        self.addCleanup(running.kill)
+        while not asked.exists() and running.poll() is None:
+            time.sleep(0.05)
+        return running, go_on
+
+    def check(self, repo=None, code=0, limit=240, **env):
+        done = subprocess.run(**self._call(repo, env), capture_output=True, timeout=limit)
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         path = self.repo / ".git" / "repo-security-checkup" / "last.json"
         return Report(done, path.read_text("utf-8") if path.exists() else "")

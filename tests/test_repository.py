@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import contextlib
+import errno
+import fcntl
 import io
 import json
 import stat
@@ -14,6 +16,7 @@ from helpers import CHECKUP, FIXED_CRATE, NPM_MANIFEST, RISKY_WORKFLOW, VULNERAB
 sys.path.insert(0, str(CHECKUP.parent))
 
 import checkup  # noqa: E402
+from repo_checkup import store  # noqa: E402
 
 
 class AnInternalError(unittest.TestCase):
@@ -156,6 +159,41 @@ class TheSavedResult(CheckupTest):
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.git("worktree", "add", "-q", str(self.box / "other"), "-b", "other")
         self.assertIn("time 0.1.42", self.check(repo=self.box / "other").section("Still open"))
+
+
+class TwoCheckupsOfOneClone(CheckupTest):
+    def setUp(self):
+        super().setUp()
+        self.publish({"README.md": "x"})
+        self.other = self.box / "other"
+        self.git("worktree", "add", "-q", str(self.other), "-b", "other")
+
+    def test_do_not_overlap_not_even_while_the_first_one_waits_for_the_remote(self):
+        first, go_on = self.start_and_stop_at_the_remote()
+        second = self.check(repo=self.other, code=2)
+        self.assertIn("No checkup was made. Another checkup of this clone is running", second.errors)
+        self.assertEqual((first.poll(), second.text, second.saved), (None, "", ""))
+        go_on.touch()
+        self.assertEqual((first.communicate(timeout=240)[1], first.returncode), ("", 0))
+        self.assertIn("Compared with the checkup of", self.check(repo=self.other).text)
+
+    def test_can_follow_each_other_after_one_was_killed(self):
+        first, _ = self.start_and_stop_at_the_remote()
+        first.kill()
+        first.wait()
+        self.assertIn("This is the first checkup", self.check(repo=self.other).text)
+
+    def test_leave_another_clone_alone(self):
+        with store.only_one(self.repo / ".git"):
+            self.check(code=2)
+            self.check(repo=self.clone())
+
+    def test_can_overlap_where_nothing_can_be_locked_and_then_say_so(self):
+        errors = io.StringIO()
+        with mock.patch.object(fcntl, "flock", side_effect=OSError(errno.ENOLCK, "")), contextlib.redirect_stderr(errors):
+            with store.only_one(self.repo / ".git"), store.only_one(self.repo / ".git"):
+                pass
+        self.assertEqual(errors.getvalue().count("could replace the result of this one with an older one"), 2)
 
 
 class SecretsInTheRepository(CheckupTest):

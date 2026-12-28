@@ -13,7 +13,7 @@ from helpers import CHECKUP, CheckupTest, npm_lock, random_text
 
 sys.path.insert(0, str(CHECKUP.parent))
 from repo_checkup import history, tools
-from repo_checkup.source import Source
+from repo_checkup.source import Source, locate
 
 FINGERPRINT = r"[0-9a-f]{40}:[^`]+:\d+"
 
@@ -189,7 +189,7 @@ class HistoryThatCannotBeRead(CheckupTest):
 
     def test_is_not_called_clear_when_one_of_the_git_commands_fails(self):
         self.publish({"README.md": "x"})
-        source, run = Source(self.repo), tools.git
+        source, run = Source(*locate(self.repo)), tools.git
         for failing in (None, "init", "cat-file", "fast-import", "for-each-ref", "rev-list", "log", "mktree", "grep"):
             def git(args, **options):
                 return tools.DID_NOT_RUN if failing in args and "--git-dir" in args else run(args, **options)
@@ -200,7 +200,7 @@ class HistoryThatCannotBeRead(CheckupTest):
 
     def test_is_not_called_clear_when_gitleaks_loses_the_commit_of_a_secret(self):
         self.publish({"a.txt": key()})
-        source, run = Source(self.repo), history.scan
+        source, run = Source(*locate(self.repo)), history.scan
 
         def losing(*args, **options):
             clean, hits = run(*args, **options)

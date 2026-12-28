@@ -18,7 +18,7 @@ sys.path.insert(0, str(CHECKUP.parent))
 
 from repo_checkup import published, registries, tools  # noqa: E402
 from repo_checkup.model import compare, verdict  # noqa: E402
-from repo_checkup.source import Source  # noqa: E402
+from repo_checkup.source import Source, locate  # noqa: E402
 
 REFS = "https://github.com/Owner/project.git/info/refs?service=git-upload-pack"
 HERE = "https://github.com/Owner/project"
@@ -162,7 +162,7 @@ class PublishedTest(GitHubTest):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(tools, "run", self.curl), mock.patch.object(
             tools, "find", lambda tool: None if tool in without else find(tool)
         ):
-            source = Source(repo or self.repo)
+            source = Source(*locate(repo or self.repo))
             for name, value in dict(changes).items():
                 setattr(source, name, value)
             units, findings = published.run(source, Path(folder).resolve(), before, self.known)

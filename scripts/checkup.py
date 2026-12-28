@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from repo_checkup import ai_files, dependencies, exploited, history, install_scripts, published, report, settings, store, tools, workflows  # noqa: E402
 from repo_checkup.model import SetupError, compare, place_of  # noqa: E402
-from repo_checkup.source import Source  # noqa: E402
+from repo_checkup.source import Source, locate  # noqa: E402
 
 REPORTED = (dependencies, exploited, install_scripts, workflows, ai_files, history, published, settings)
 CHECKS = tuple(check for check in REPORTED if check is not exploited)
@@ -34,7 +34,13 @@ def main():
 
 
 def checkup(repo_path):
-    source = Source(repo_path)
+    root, common_dir = locate(repo_path)
+    # Never take the lock after the remote was asked: another checkup could save a newer result in between, and this one would replace it.
+    with store.only_one(common_dir):
+        return _look_and_compare(Source(root, common_dir))
+
+
+def _look_and_compare(source):
     previous = store.load(source.common_dir)
     now = datetime.now(timezone.utc)
     before = previous["findings"] if previous else []
