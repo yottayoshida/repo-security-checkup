@@ -369,7 +369,7 @@ def _folders(path):
 
 
 def many(subject):
-    return subject not in (PROVENANCE, publishers.NEW)
+    return subject not in (PROVENANCE, publishers.NEW, publishers.UNKNOWN)
 
 
 def same_row(finding):

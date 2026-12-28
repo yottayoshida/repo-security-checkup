@@ -348,11 +348,13 @@ class ASavedResultOfBefore(ForVersions, PublishedTest):
         self.assertEqual(saved["format"], 3)
         self.assertEqual(saved["publishers"]["npm:tool"].pop("compared"), saved["publishers"]["npm:tool"]["until"])
         path.write_text(json.dumps({**saved, "format": 2}), "utf-8")
-        self.npm(history=[*OLD, NEW], files=CODE, unknown=("1.1.0", "1.2.0"))
+        more = [f"1.3.{number}" for number in range(25)]
+        self.npm(history=[*OLD, NEW, *(by(version, "alice") for version in more)], files=CODE, unknown=("1.1.0", "1.2.0", *more))
         report = self.checkup_with(self.write_answers())
         self.assertEqual(report.verdict, "Act now")
         self.assertIn(f"**high** `unknown-version`: `npm:tool{UNKNOWN}`: {publishers.LABEL[publishers.UNKNOWN]}", report.section("New"))
         self.assertNotIn("1.1.0", report.section("New"))
+        self.assertEqual([version for version in more if f"`npm:tool@{version}:unknown-version`" not in report.section("New")], [])
 
 
 class AManifestMadeToStopTheCheckup(unittest.TestCase):
