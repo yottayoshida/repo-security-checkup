@@ -22,8 +22,8 @@ class AboutPublishers:
         for address in (ELSEWHERE, HERE.lower()):
             self.put(address, b"")
 
-    def after(self, *history, link=HERE, files=CODE, **options):
-        self.npm(history=history, link=link, files=files)
+    def after(self, *history, link=HERE, files=CODE, unknown=(), **options):
+        self.npm(history=history, link=link, files=files, unknown=unknown)
         return self.about(self.look(**options))
 
     def about(self, found):

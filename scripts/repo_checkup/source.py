@@ -4,6 +4,7 @@ import os
 import re
 import unicodedata
 from collections import Counter
+from math import inf
 from pathlib import Path
 
 from . import tools
@@ -12,6 +13,7 @@ from .model import SOURCE, SetupError, Unit, plain
 FILE_MODES = ("100644", "100755")
 SYMLINK = "120000"
 SUBMODULE = "160000"
+TAGS = "refs/tags/"
 GITHUB_HOSTS = ("github.com", "www.github.com", "ssh.github.com")
 URL = re.compile(r"[\w+.-]+://(?:[^/]*@)?([^/:@]+)(?::\d*)?(?:/(.*))?", re.S)
 SCP_LIKE = re.compile(r"(?:[^/@]*@)?([^/:@]+):(?!//)(.*)", re.S)
@@ -41,7 +43,9 @@ class Source:
         if not self.common_dir:
             raise SetupError("git could not find this repository's data.")
         self.host, self.repository, self.github = self._remote()
-        self.branch, remote_commit, self.remote_tips = self._default_branch()
+        self.branch, remote_commit, refs = self._default_branch()
+        self.remote_tips = None if refs is None else list(refs.values())
+        self.remote_tags = {ref[len(TAGS):]: tip for ref, tip in (refs or {}).items() if ref.startswith(TAGS)}
         ref = f"refs/remotes/origin/{self.branch}"
         found = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
         if found.code != 0:
@@ -70,7 +74,7 @@ class Source:
         commit = re.search(r"^([0-9a-f]{40,64})\tHEAD$", text, re.M)
         if branch and commit:
             tips = re.findall(r"^([0-9a-f]{40,64})\t(refs/.+?)(?:\^\{\})?$", text, re.M)
-            return branch.group(1), commit.group(1), list({ref: tip for tip, ref in tips}.values())
+            return branch.group(1), commit.group(1), {ref: tip for tip, ref in tips}
         done = self._git("symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
         name = done.stdout.decode("utf-8", "replace").strip()
         prefix = "refs/remotes/origin/"
@@ -108,8 +112,52 @@ class Source:
         return done.stdout.decode().split()
 
     def objects_from(self, tips):
-        done = self._git("rev-list", "--objects", "--no-object-names", "--ignore-missing", "--stdin", stdin="".join(f"{tip}\n" for tip in tips).encode(), timeout=300)
+        done = self._git("rev-list", "--objects", "--no-object-names", "--ignore-missing", "--stdin", stdin=_lines(tips), timeout=300)
         return set(done.stdout.decode().split()) if done.code == 0 else set()
+
+    def dates_of(self, commits):
+        # Never ask git about no commit at all: it would answer for the one that is checked out.
+        if not commits:
+            return {}
+        return {commit: _earlier(dates) for commit, *dates in map(str.split, self._log(commits, "--no-walk=unsorted", "--format=%H %at %ct"))}
+
+    def versions_of(self, file_name):
+        # Never use `-m`: what it shows is up to the settings of the user. Never leave out `--full-history` because the
+        # answer stays the same: git does not promise that, and without it, it may pass over a branch whose merge kept nothing.
+        lines = self._log(
+            self.remote_tips, "--raw", "--full-history", "--diff-merges=separate", "--no-renames", "--no-abbrev", "--root", "--format=@%at %ct",
+            "--", f":(glob)**/{file_name}", ":(exclude,glob)**/node_modules/**",
+        )
+        blobs, date = {}, 0
+        for line in lines:
+            if line.startswith("@"):
+                date = _earlier(line[1:].split())
+            elif line.startswith(":"):
+                _, mode, _, blob, *_ = line.split()
+                if mode in FILE_MODES:
+                    blobs[blob] = min(date, blobs.get(blob, date))
+        return blobs
+
+    def _log(self, commits, *args):
+        done = self._git("log", "--stdin", "--no-show-signature", *args, stdin=_lines(commits), timeout=300)
+        if done.code != 0:
+            raise SetupError("git could not read the older commits.")
+        # Never use `splitlines`: the name of a file can hold characters that end a line for Python only.
+        return list(filter(None, done.stdout.decode("utf-8", "replace").split("\n")))
+
+    def small_ones(self, blobs, largest):
+        done = self._git("cat-file", "--batch-check=%(objectname) %(objectsize)", stdin=_lines(blobs), timeout=300)
+        sizes = [line.split() for line in done.stdout.decode().split("\n") if line]
+        if done.code != 0 or any(size == "missing" for _, size in sizes):
+            raise SetupError("git could not read a file of this repository. The clone may be incomplete.")
+        return [blob for blob, size in sizes if int(size) <= largest]
+
+    def contents(self, blobs):
+        done = self._git("cat-file", "--batch", stdin=_lines(blobs), timeout=300)
+        contents = tools.batch_contents(done.stdout)
+        if done.code != 0 or len(contents) != len(blobs):
+            raise SetupError("git could not read a file of this repository. The clone may be incomplete.")
+        return contents
 
     def object_format(self):
         return self._git("rev-parse", "--show-object-format").stdout.decode().strip() or "sha1"
@@ -142,12 +190,7 @@ class Source:
 
     def read(self, paths):
         paths = list(paths)
-        wanted = "".join(self.entries[path][1] + "\n" for path in paths).encode()
-        done = self._git("cat-file", "--batch", stdin=wanted)
-        contents = tools.batch_contents(done.stdout)
-        if done.code != 0 or len(contents) != len(paths):
-            raise SetupError("git could not read a file of the default branch. The clone may be incomplete.")
-        return dict(zip(paths, contents))
+        return dict(zip(paths, self.contents([self.entries[path][1] for path in paths])))
 
     def text(self, path):
         return self.read([path])[path].decode("utf-8", "replace")
@@ -168,6 +211,15 @@ class Source:
             # Never overwrite: one file would then hide the content of another.
             with open(target, "xb") as file:
                 file.write(data)
+
+
+def _lines(names):
+    return "".join(f"{name}\n" for name in names).encode()
+
+
+def _earlier(dates):
+    # Never go by one of the two alone: a rebase changes the second one, and the first one can be the later of them.
+    return min(map(int, dates), default=inf)
 
 
 def refs_missing(count):

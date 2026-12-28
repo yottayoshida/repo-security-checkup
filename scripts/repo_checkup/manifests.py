@@ -12,6 +12,7 @@ from .model import python_name
 
 PRIVATE = "Private ::"
 LARGEST_SETUP_PY = 200_000
+MOST_PARTS = 20
 NPM_ADDRESSES = re.compile(r"https://registry\.(npmjs\.org|yarnpkg\.com)/?")
 
 KEPT_BACK = "the manifest says that it is not published"
@@ -32,7 +33,7 @@ Manifest = namedtuple("Manifest", "registry path name text left_out unread", def
 Said = namedtuple("Said", "name kept_back elsewhere", defaults=(False,))
 
 TOML = re.compile(
-    r'"""(?:\\.|[^\\])*?(?:"""|\Z)|' r"'''.*?(?:'''|\Z)|" r'"(?:\\.|[^"\\\n])*"|' r"'[^'\n]*'|" r"""#[^\n]*|[\[\]{}\n]|[^\[\]{}"'#\n]+|.""", re.S
+    r'"""(?:\\.|[^\\])*?(?:"{3,5}|\Z)|' r"'''.*?(?:'{3,5}|\Z)|" r'"(?:\\.|[^"\\\n])*"|' r"'[^'\n]*'|" r"""#[^\n]*|[\[\]{}\n]|[^\[\]{}"'#\n]+|.""", re.S
 )
 
 
@@ -56,7 +57,7 @@ def declared(source):
 def _read(source, registry, path, texts):
     if path not in texts:
         return Manifest(registry, path, unread=source.obstacle(path))
-    text = texts[path].decode("utf-8", "replace").lstrip("\ufeff")
+    text = _text(texts[path])
     try:
         said = READERS[PurePosixPath(path).name](text)
     except Exception:
@@ -133,6 +134,24 @@ def _setup_py(text):
     return Said(name, any(str(text).startswith(PRIVATE) for text in texts))
 
 
+def _text(body):
+    return body.decode("utf-8", "replace").lstrip("\ufeff")
+
+
+def versions(registry, body):
+    if registry == "npm":
+        # Never make a number of the digits: with a hundred thousand of them, some versions of Python take seconds.
+        data = json.loads(_text(body), parse_int=str)
+        # Never pass on a name that is none: it would stand for every package here, as the number of a workspace does.
+        return [(data["name"], data["version"])] if isinstance(data["name"], str) else []
+    (values, _), said = toml(_text(body)), []
+    # Never leave out the workspace: its number is that of every package that does not have its own.
+    for table in (("package",), ("workspace", "package")):
+        if values.get((*table, "version"), "{")[0] != "{":
+            said.append((_string(values, "package", "name") if table == ("package",) else None, _string(values, *table, "version")))
+    return said
+
+
 READERS = {
     "package.json": _package_json, "Cargo.toml": _cargo_toml,
     "pyproject.toml": _pyproject_toml, "setup.cfg": _setup_cfg, "setup.py": _setup_py,
@@ -143,8 +162,10 @@ FAMILIES = {"npm": ("package.json",), "crates.io": ("Cargo.toml",), "pypi": ("py
 def toml(text):
     # ponytail: only plain keys and tables, because Python 3.9 has no TOML reader. Anything else has to raise, never to be skipped.
     lines, line, depth = [], "", 0
-    for token in TOML.findall(text):
-        if token[:3] in ('"""', "'''") and token[3:][-3:] != token[:3]:
+    for found in TOML.finditer(text):
+        token = found.group()
+        # Never go on after a quote that nothing ends: each of the quotes after it would be looked at up to the end of the file.
+        if token in ("'", '"') or token[:3] in ('"""', "'''") and token[3:][-3:] != token[:3]:
             raise ValueError
         depth += (token in ("[", "{")) - (token in ("]", "}"))
         if token == "\n" and not depth:
@@ -175,9 +196,11 @@ def toml(text):
 
 
 def _path(key):
-    if "\\" in key:
+    parts = tuple(part.strip().strip("\"'") for part in re.findall(r"""(?:"[^"]*"|'[^']*'|[^."'])+""", key))
+    # Never take a key with thousands of parts: every beginning of it is kept, which fills the memory.
+    if "\\" in key or len(parts) > MOST_PARTS:
         raise ValueError
-    return tuple(part.strip().strip("\"'") for part in re.findall(r"""(?:"[^"]*"|'[^']*'|[^."'])+""", key))
+    return parts
 
 
 def _string(values, *path):
