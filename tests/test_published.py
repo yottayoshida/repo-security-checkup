@@ -15,7 +15,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from fake_github import GH
 from fake_registry import HERE, REFS, PublishedTest, tar, wheel
 from helpers import random_text
 
@@ -308,7 +307,7 @@ class AskingARegistry(PublishedTest):
                 latest["dist"]["tarball"] = address
                 self.put("https://registry.npmjs.org/tool/latest", latest)
                 found = self.look()
-                self.assertEqual((list(found.unread), found.asked[-1]), (["npm:tool"], "https://registry.npmjs.org/tool/latest"))
+                self.assertEqual((list(found.unread), set(found.asked)), (["npm:tool"], {REFS, "https://registry.npmjs.org/tool", "https://registry.npmjs.org/tool/latest"}))
 
     def test_waits_between_two_questions_to_crates_io(self):
         waits = []
@@ -404,7 +403,7 @@ class APackageThatWasNotLookedAt(PublishedTest):
         self.put(HERE.lower(), b"", 200)
         self.assertUnread(published.ANOTHER_REPOSITORY)
         self.put("https://github.com/someone/else", b"", 503)
-        self.assertUnread(registries.GITHUB_SILENT)
+        self.assertUnread(registries.NO_NAME)
 
     def test_because_this_clone_lacks_a_part_of_the_remote(self):
         self.publish({"src/lib.rs": "code 2"})
@@ -461,7 +460,8 @@ class WhoseAPackageIs(PublishedTest):
                     address = f"https://registry.npmjs.org/tool/{asked}"
                     self.put(address, {**json.loads(self.web[address][1]), "repository": link})
                 found = self.look()
-                self.assertEqual((found.verdict, found.units["npm:tool"].note), ("Clear", "Files read: `npm:tool` 1 (1 of them in the repository)"))
+                self.assertEqual(found.verdict, "Clear")
+                self.assertIn("Files read: `npm:tool` 1 (1 of them in the repository)", found.units["npm:tool"].note)
 
     def test_stays_the_same_when_the_repository_is_renamed(self):
         self.publish({"Cargo.toml": CARGO, "src/lib.rs": "code"})
@@ -769,9 +769,6 @@ class TheReport(PublishedTest):
         self.assertIn("`crates.io:tool:stray-file:made/` (2 files)", report.section("No longer found"))
         self.assertNotIn("ghp_", report.text + report.saved)
         self.assertIn(REFS, (self.box / "web" / "asked").read_text("utf-8"))
-
-    def checkup_with(self, script):
-        return self.check(PATH=self.toolbox(gh=GH.format(folder=self.github), curl=script))
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ from pathlib import Path
 
 from .model import Finding, SetupError, digest, read_json
 
-FORMAT = 1
+# Never save this as 1 again: a plugin from before the publishers were saved would drop them, and close the problems about them.
+FORMAT = 2
 FOLDER = "repo-security-checkup"
 FILE = "last.json"
 
@@ -26,16 +27,23 @@ def load(common_dir):
         text = ""
     try:
         data = read_json(text)
-        if not (data["format"] == FORMAT and data["commit"] and isinstance(data["tools"], dict) and datetime.fromisoformat(data["at"]).tzinfo):
+        if not (data["format"] in (1, FORMAT) and data["commit"] and isinstance(data["tools"], dict) and datetime.fromisoformat(data["at"]).tzinfo):
             raise ValueError
-        scripts = data.get("scripts", [])
-        if not (isinstance(scripts, list) and all(isinstance(name, str) for name in scripts)):
+        if not (_is_list_of_texts(data.get("scripts", [])) and all(map(_is_known, data.get("publishers", {}).values()))):
             raise ValueError
         data["findings"] = [Finding(**item) for item in data["findings"]]
         return data
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         # Not a first run: starting over here would drop every problem that is still open.
         raise SetupError(f"The last result could not be read: {path}\nMove that file away to start over without it.") from None
+
+
+def _is_list_of_texts(value):
+    return isinstance(value, list) and all(isinstance(text, str) for text in value)
+
+
+def _is_known(value):
+    return value.keys() == {"ids", "until", "level"} and _is_list_of_texts(value["ids"]) and isinstance(value["until"], str) and isinstance(value["level"], int)
 
 
 def save(common_dir, data, findings):

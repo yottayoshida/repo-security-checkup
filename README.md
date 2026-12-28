@@ -34,7 +34,7 @@ The full report also lists what was checked, and what the plugin never checks. C
 
 ## Quick start
 
-On macOS or Linux, install the tools, and sign in so that the checkup can read your settings on GitHub:
+On macOS or Linux, install the tools, and sign in so that it can read your GitHub settings:
 
 ```bash
 brew install osv-scanner zizmor gitleaks gh
@@ -48,7 +48,7 @@ Start Claude Code 2.1.275 or later in your repository, and type these in turn:
 /repo-security-checkup
 ```
 
-The first checkup downloads lists of known vulnerabilities, up to a few hundred megabytes, and can take ten minutes. You also need Python 3.9 or later, and a remote named `origin` ([full list](docs/coverage.md#what-it-needs)).
+The first checkup downloads up to a few hundred megabytes of vulnerability lists, and can take ten minutes. You also need Python 3.9 or later, and a remote named `origin` ([full list](docs/coverage.md#what-it-needs)).
 
 ## What it checks
 
@@ -59,7 +59,7 @@ The first checkup downloads lists of known vulnerabilities, up to a few hundred 
 | GitHub Actions | Mistakes in workflows that could let others run code or read your secrets | [zizmor](https://docs.zizmor.sh) |
 | Files for AI coding tools | Hooks and MCP servers that run a download or an unpinned package, permission to run any command, hidden text | the plugin's own checks |
 | Git history | Keys and tokens on every branch and tag, also those removed later | [gitleaks](https://github.com/gitleaks/gitleaks) |
-| Published packages | Keys and private files in the latest version on npm, crates.io and PyPI, if the repository is public on GitHub | gitleaks and the plugin's own checks |
+| Published packages | Keys and private files in the latest version on npm, crates.io and PyPI, and new publishers on npm and crates.io, if the repository is public on GitHub | gitleaks and the plugin's own checks |
 | GitHub settings | Protections that are off, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |
 
 It checks what is on the remote, not unpushed changes. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. The result is saved in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).
@@ -71,7 +71,7 @@ It does not look for vulnerabilities in your own code. For that, use Anthropic's
 Keep Dependabot alerts and secret scanning on. This plugin tells you when they are off, and adds:
 
 - **It remembers.** You get one report, compared with the last one. A problem stays open until a checkup looks at the same place again and no longer finds it. A file that was renamed or cannot be read does not count as fixed.
-- **It says what was skipped.** A scanner can skip a file, and still end without an error. This plugin tests the scanners in every run with a known problem, and lists what could not be checked, with the reason.
+- **It says what was skipped.** A scanner can skip a file without an error. This plugin tests the scanners in every run with a known problem, and lists what could not be checked, with the reason.
 - **It reminds you.** 30 days after the last checkup, you see a reminder when you start Claude Code in a terminal, in any folder. You can [change the number of days or switch it off](docs/report.md#reminders).
 
 ## Docs
@@ -82,4 +82,4 @@ Keep Dependabot alerts and secret scanning on. This plugin tells you when they a
 
 ## License
 
-[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice.
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).

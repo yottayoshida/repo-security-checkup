@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from fake_github import GitHubTest
+from fake_github import GH, GitHubTest
 from helpers import CHECKUP
 
 sys.path.insert(0, str(CHECKUP.parent))
@@ -57,10 +57,14 @@ def wheel(files, method=zipfile.ZIP_DEFLATED):
     return out.getvalue()
 
 
+def by(version, account="me", workflow="", gone=False, proof=False, bare=False):
+    return SimpleNamespace(version=version, account=account, workflow=workflow, gone=gone, proof=proof, bare=bare)
+
+
 class PublishedTest(GitHubTest):
     def setUp(self):
         super().setUp()
-        self.web, self.requests, self.saved, self.day = {}, [], [], date(2026, 1, 1)
+        self.web, self.requests, self.saved, self.day, self.known, self.times = {}, [], [], date(2026, 1, 1), {}, {}
         self.show_repository()
         pause = mock.patch.object(registries, "SECONDS_BETWEEN_CRATES", 0)
         pause.start()
@@ -78,20 +82,43 @@ class PublishedTest(GitHubTest):
     def put(self, address, body, status=200, redirect=""):
         self.web[address] = (status, body if isinstance(body, bytes) else json.dumps(body).encode(), redirect)
 
-    def crate(self, name="tool", version="1.0.0", files=None, link=HERE, proven=True, archive=None):
-        rows = [{"num": version, "trustpub_data": {"provider": "github"} if proven else None}]
-        about = {"name": name, "max_stable_version": version, "max_version": version, "repository": link, "homepage": None}
+    def time_of(self, version):
+        # Never go by its place in the list: a version keeps its time when another one is removed.
+        number = self.times.setdefault(version, len(self.times))
+        return f"2026-01-01T00:{number // 60:02}:{number % 60:02}.000"
+
+    def crate(self, name="tool", version="1.0.0", files=None, link=HERE, proven=True, archive=None, history=None):
+        rows = [{
+            "num": one.version, "created_at": f"{self.time_of(one.version)}000Z",
+            "trustpub_data": {"provider": "github", "repository": one.workflow} if one.workflow else None,
+            "published_by": {"id": sum(map(ord, one.account)), "login": one.account, "name": "Real Name"} if one.account and not one.workflow else None,
+        } for one in history or [by(version, workflow="Owner/project" if proven else "")]][::-1]
+        version = rows[0]["num"]
+        about = {"name": name, "max_stable_version": version, "max_version": version, "repository": link, "homepage": None, "num_versions": len(rows)}
         self.put(f"https://crates.io/api/v1/crates/{name}", {"crate": about, "versions": rows})
         self.put(f"https://crates.io/api/v1/crates/{name}/{version}", {"version": {"num": version}})
         self.put(f"https://static.crates.io/crates/{name}/{name}-{version}.crate", archive or tar(files or {}, f"{name}-{version}/"))
 
-    def npm(self, name="tool", version="1.0.0", files=None, link=HERE, proven=True):
-        quoted, file = name.replace("/", "%2F"), f"https://registry.npmjs.org/{name}/-/{version}.tgz"
-        dist = {"tarball": file, **({"attestations": {"provenance": {"predicateType": "x"}}} if proven else {})}
-        body = {"name": name, "version": version, "repository": {"type": "git", "url": f"git+{link}.git"} if link else None, "dist": dist}
-        for asked in ("latest", version):
-            self.put(f"https://registry.npmjs.org/{quoted}/{asked}", body)
-        self.put(file, tar(files or {}, "package/"))
+    def npm(self, name="tool", version="1.0.0", files=None, link=HERE, proven=True, history=None):
+        address, versions = f"https://registry.npmjs.org/{name.replace('/', '%2F')}", {}
+        history = history or [by(version, workflow="Owner/project" if proven else "")]
+        for one in history:
+            made_by = {"name": one.account, "email": "me@mail.example"} if one.account else None
+            if one.workflow and not one.proof:
+                made_by = {"name": "GitHub Actions", "email": "robot@mail.example", "trustedPublisher": {"id": "github", "oidcConfigId": "x"}}
+            source = f"git+https://github.com/{one.workflow}.git" if one.workflow else f"git+{link}.git" if link else None
+            dist = {"tarball": f"https://registry.npmjs.org/{name}/-/{one.version}.tgz", **({"attestations": {"provenance": {"predicateType": "x"}}} if one.workflow and not one.bare else {})}
+            versions[one.version] = {"name": name, "version": one.version, "repository": {"type": "git", "url": source} if source else None, "dist": dist, **({"_npmUser": made_by} if made_by else {})}
+        current = [one.version for one in history if not one.gone][-1]
+        latest = {**versions[current], "repository": {"type": "git", "url": f"git+{link}.git"} if link else None}
+        times = {one.version: f"{self.time_of(one.version)}Z" for one in history}
+        self.put(address, {
+            "name": name, "time": {"created": "2026-01-01T00:00:00.000Z", "modified": "2026-01-02T00:00:00.000Z", **times},
+            "versions": {one.version: versions[one.version] for one in history if not one.gone},
+        })
+        for asked in ("latest", current):
+            self.put(f"{address}/{asked}", latest)
+        self.put(latest["dist"]["tarball"], tar(files or {}, "package/"))
 
     def pypi(self, name="tool", version="1.0.0", source=None, wheels=(), links=None, proven=True):
         base, files = "https://files.pythonhosted.org/packages/", {}
@@ -113,7 +140,8 @@ class PublishedTest(GitHubTest):
             return self._real_run(name, args, **options)
         self.requests.append(args)
         status, body, redirect = self.web.get(args[-1], (404, b'"not found"', ""))
-        return tools.Result(0, body, f"{status} {redirect}") if status else tools.Result(6, b"", "000 ")
+        code = 63 if status == tools.TOO_LARGE else 0
+        return tools.Result(code, body, f"{status} {redirect}") if status else tools.Result(6, b"", "000 ")
 
     def look(self, repo=None, without=(), changes=()):
         self._real_run, self.requests = tools.run, []
@@ -125,7 +153,7 @@ class PublishedTest(GitHubTest):
             source = Source(repo or self.repo)
             for name, value in dict(changes).items():
                 setattr(source, name, value)
-            units, findings = published.run(source, Path(folder).resolve(), before)
+            units, findings = published.run(source, Path(folder).resolve(), before, self.known)
         self.day += timedelta(days=1)
         result = compare(before, units, findings, self.day.isoformat())
         self.saved = result.to_keep()
@@ -145,3 +173,6 @@ class PublishedTest(GitHubTest):
             (folder / f"{name}.body").write_bytes(body)
             (folder / f"{name}.status").write_text(f"{status} {redirect}", "utf-8")
         return CURL.format(folder=folder)
+
+    def checkup_with(self, script):
+        return self.check(PATH=self.toolbox(gh=GH.format(folder=self.github), curl=script))

@@ -25,7 +25,7 @@ The line next to the result counts what is open, what was not checked, what was 
 | Newly suppressed | Hidden by your own settings, lists or comments for osv-scanner, zizmor, gitleaks or this plugin, and not listed as suppressed before |
 | Suppressed | Hidden the same way, and already listed as suppressed in the last checkup |
 | Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, the packages that could not be opened or asked about, and CISA's list when it could not be used |
-| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, the date of CISA's list and how many problems are on it, and the version of each tool |
+| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, everyone who had published your packages at the first checkup that could read it, the date of CISA's list and how many problems are on it, and the version of each tool |
 | Never checked by this plugin | What no checkup looks at, whatever the repository holds. **Clear** says nothing about these |
 
 ## Reminders
@@ -52,7 +52,7 @@ The reminder is shown in the terminal. Other apps may not show it.
 
 ## When you removed a file on purpose
 
-The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move the folder `.git/repo-security-checkup/` away. The next checkup is then a first one. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it. It also takes every package that can run an [install script](coverage.md#install-scripts) by then as already there, including those that are open problems now.
+The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move the folder `.git/repo-security-checkup/` away. The next checkup is then a first one. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it. It also takes every package that can run an [install script](coverage.md#install-scripts) by then as already there, everyone who has published one of [your packages](coverage.md#published-packages) by then as known, and every version of them as it is by then. All of these include open problems.
 
 ## When a key was found
 
@@ -91,6 +91,21 @@ A version is not opened again to see whether a problem in it is still there, bec
 
 `provenance` goes away when a workflow publishes the package with [trusted publishing](https://docs.npmjs.com/trusted-publishers) ([crates.io](https://crates.io/docs/trusted-publishing), [PyPI](https://docs.pypi.org/trusted-publishers/)) instead of a token on your computer. On PyPI every file also needs an [attestation](https://docs.pypi.org/attestations/).
 
+## When a version came about in another way
+
+`new-publisher`, `workflow-skipped` and `removed-version` mean that a version on npm or crates.io did not come from where the versions before it came from ([the rules](coverage.md#published-packages)). Often there is a good reason: someone joined the project, you published by hand once, or you changed the service that publishes. If nobody in the project can say what it was, treat it as a break-in:
+
+1. **Do not install that version**, and do not open it on your computer.
+2. **Shut the way in.** Revoke every token of the accounts that can publish the package, change their passwords, and look whether their mail address and two-factor sign-in are still their own. In the settings of the package, remove the owners and the trusted publishers that do not belong there: a trusted publisher needs no token, so it still works after all of them are revoked. If your own workflow published the version, look at what changed in it.
+3. **Report the version** to the registry, and tell the people who use the package which one it is.
+4. **Publish a clean version** when the way in is shut.
+
+If there was a good reason, put the line from the report on the ignore list. A line with `new-publisher` counts for everything that this account or repository publishes, also later. One with `?@` and a version, and the other two, count for that version only. On crates.io, an account that gets another name comes up again, and the old line also counts for somebody who takes the old name later. After a version without a workflow that you accepted, the next one without is not a problem, until a workflow publishes again. While an older one is still open, it is.
+
+A version that you removed from npm yourself is reported too, unless the plugin had found a key or a private file in it. A package that you gave to someone else is still looked at: accept the new owner with one line.
+
+When `new-publisher` is **No longer found**, the registry has no version by that account any more. It can still be an owner of the package.
+
 ## Living with a problem
 
 For a dependency or a workflow, use the settings of the tool that found it, with a written reason: `osv-scanner.toml` beside the lockfile ([format](https://google.github.io/osv-scanner/configuration/)), or `zizmor.yml` or a `# zizmor: ignore[rule]` comment ([format](https://docs.zizmor.sh/usage/#ignoring-results)). The problem then moves to **Newly suppressed**, and from the next checkup on to **Suppressed**. It is still counted, and it no longer affects the result.
@@ -110,6 +125,9 @@ For a published package, copy the line from the report into the same file:
 crates.io:mylib:stray-file:src/generated/        # written by build.rs before each release
 npm:mytool:provenance                            # published by hand on purpose
 npm:mytool@1.2.3:github-pat:dist/example.js:12   # revoked on 2026-12-01
+npm:mytool:new-publisher:alice                   # joined the project in May
+npm:mytool@1.3.0:workflow-skipped                # published by hand, the runner was down
+npm:mytool@1.2.9:removed-version                 # we removed it, the build was broken
 ```
 
 A line for a stray file can end with a folder and a `/`. It then hides everything in that folder. When files are added there, the report lists them under **Newly suppressed**. A key or a private file needs its full line, with the version, so that the same mistake in the next version is a new problem. If the report hides the file name because it looks like a key itself, the line needs the real name in its place. Write it only after that key is revoked too.
@@ -136,6 +154,6 @@ The last part stands for what was found: the command with its arguments, the per
 - A problem in a file for AI coding tools is recognised by its rule and by exactly what was found. When you change such a command but not the problem in it, the old one is **No longer found** and the new one is **New**.
 - A package that can run an install script is recognised by its rule and name, not by its version. When a package that npm already marked gets another script, nothing is reported.
 - A workflow problem is recognised by its rule, its job and its order in the job, because line numbers change. When you fix or hide one problem and add another one that breaks the same rule in the same file, the report can take the new one for the old one: it then shows the older date, or lists a newly hidden problem under **Suppressed**. The number of open problems is right.
-- A problem in a published package belongs to the name of the package, so it stays open when its manifest moves or disappears. When you rename the package, the registry is still asked about the old name as long as a problem under it is open.
+- A problem in a published package belongs to the name of the package, so it stays open when its manifest moves or disappears. When you rename the package, the registry is still asked about the old name as long as a problem under it is open. npm and crates.io are asked also after that, to see who publishes it.
 - When a file disappears and the same problem turns up in another file in the same checkup, it counts as moved and stays open there. For a package the same advisory has to turn up, for a workflow the same rule in a job of the same name, for an `action.yml` the same rule.
 - A setting on GitHub is followed when you rename the repository and change the address of the remote. If you also switch the setting on before the next checkup that can read it, the problem under the old name stays under **File gone**. When you delete the repository and make a new one at the same address, its settings are compared with those of the old one.

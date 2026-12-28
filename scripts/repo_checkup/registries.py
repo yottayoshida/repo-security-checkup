@@ -5,6 +5,7 @@ import re
 import threading
 import time
 from collections import namedtuple
+from operator import attrgetter
 from urllib.parse import quote
 
 from . import tools
@@ -17,7 +18,8 @@ SECONDS_BETWEEN_CRATES = 1
 SECONDS_IN_ALL = 300
 # Never send a sign-in to any of these, and never let an answer name another host.
 ADDRESS = re.compile(r"https://(?:github\.com|registry\.npmjs\.org|crates\.io|static\.crates\.io|pypi\.org|files\.pythonhosted\.org)/[!-~]+")
-VERSION = re.compile(r"[0-9][0-9A-Za-z.+_!-]{0,199}")
+# Never make this shorter than the 256 characters that npm allows: whoever publishes could then keep a package from being looked at.
+VERSION = re.compile(r"[0-9][0-9A-Za-z.+_!-]{0,255}")
 
 NOT_GITHUB = (
     "a registry is only asked about a name that everyone can already see in a public repository on github.com,"
@@ -33,17 +35,23 @@ NOT_SHOWN = (
     "npm does not show it, and does not say whether it is private or not there; if it is never published, say so in its manifest"
 )
 NO_TIME = "there was no time left for it, because asking about the other packages took too long"
+NOBODY_IS_TOLD = {NOT_GITHUB, NOT_PUBLIC, NOT_SHOWN}
+NO_NAME = "GitHub did not say whether a repository that the registry names is this one under an older name"
 NOT_UNDERSTOOD = "the registry gave an answer that this plugin does not know"
-TOO_LARGE = "a file of it is larger than this check downloads"
+TOO_LARGE = "a file of it, or the list of its versions, is larger than this check downloads"
+NOT_ALL = "the registry did not list all of its versions"
 
 GITHUB_LINK = re.compile(
-    r"(?i)(?:(?:git\+)?(?:https?|ssh|git)://(?:[^/@\s]*@)?(?:www\.|ssh\.)?github\.com/|git@github\.com:|github:)"
-    r"([\w-]+/[\w.-]+?)(?:\.git)?(?:[/?#]\S*)?"
+    r"(?ai)(?:(?:git\+)?(?:https?|ssh|git)://(?:[^/@\s]*@)?(?:www\.|ssh\.)?github\.com/|git@github\.com:|github:)"
+    r"([\w-]{1,39}/[\w.-]{1,100}?)(?:\.git)?(?:[/?#]\S*)?"
 )
+GITHUB_NAME = re.compile(r"[\w-]{1,39}/[\w.-]{1,100}", re.A)
 NOT_AN_OWNER = ("sponsors", "orgs", "apps", "topics", "marketplace")
 HERE, ANOTHER, UNKNOWN = "here", "another", "unknown"
 
-Release = namedtuple("Release", "version links source archives proven")
+Release = namedtuple("Release", "version links source archives proven history")
+Publication = namedtuple("Publication", "at version account workflow proven gone")
+Account = namedtuple("Account", "key name")
 Archive = namedtuple("Archive", "address kind comparable")
 Registry = namedtuple("Registry", "newest one_version page")
 
@@ -112,15 +120,18 @@ class Home:
 
     def owns(self, release):
         named = {name for name in map(_github_name, release.links) if name}
-        if self.name in named or named and self._name_now(self.name) in set(map(self._name_now, sorted(named))):
+        if self.name in named or any(map(self.is_here, sorted(named))):
             return HERE
         return ANOTHER if named or release.source else UNKNOWN
+
+    def is_here(self, name):
+        return name == self.name or self._name_now(name) == self._name_now(self.name)
 
     def _name_now(self, name):
         if name not in self._names_now:
             answer = fetch(f"https://github.com/{name}", "--head", accept="*/*")
             if not 200 <= answer.status < 500 or answer.status == 429:
-                raise Unusable(GITHUB_SILENT)
+                raise Unusable(NO_NAME)
             self._names_now[name] = _github_name(answer.redirect) or name
         return self._names_now[name]
 
@@ -136,28 +147,59 @@ def _github_name(link):
     return "" if name.split("/")[0] in NOT_AN_OWNER else name
 
 
-def _release(name, answered_name, version, links, source, archives, proven):
+def _release(name, answered_name, version, links, source, archives, proven, history=None):
     links = [link for link in links if isinstance(link, str)]
     if name != answered_name or not VERSION.fullmatch(version) or not archives:
         raise Unusable(NOT_UNDERSTOOD)
-    return Release(version, links, bool(source), archives, proven)
+    return Release(version, links, bool(source), archives, proven, history)
 
 
 def _npm(name):
     address = f"https://registry.npmjs.org/{quote(name, safe='@')}"
     body = _ask(f"{address}/latest")
     if body is None:
-        # Never take this alone for "not there" when the name has a scope: npm says the same about a package that only some people may see.
-        if name.startswith("@") and "unpublished" not in ((_ask(address) or {}).get("time") or {}):
+        everything = _ask(address)
+        # Never take this for "not there" when the name has a scope: npm says the same about a package that only some people may see.
+        if everything is None and name.startswith("@"):
             raise Unusable(NOT_SHOWN)
+        if everything is not None and "unpublished" not in everything["time"]:
+            raise Unusable(NOT_UNDERSTOOD)
         return None
-    source = body.get("repository")
-    source = source.get("url") if isinstance(source, dict) else source
-    if source and re.fullmatch(r"[\w-]+/[\w.-]+", source):
-        source = f"github:{source}"
+    source, proven = _npm_source(body), _npm_proof(body)
     archives = [Archive(body["dist"]["tarball"], "tar", False)]
-    proven = bool((body["dist"].get("attestations") or {}).get("provenance"))
-    return _release(name, body["name"], body["version"], [source, body.get("homepage")], source, archives, lambda: proven)
+    return _release(name, body["name"], body["version"], [source, body.get("homepage")], source, archives, lambda: proven, lambda: _npm_history(address))
+
+
+def _npm_source(about):
+    source = about.get("repository")
+    source = source.get("url") if isinstance(source, dict) else source
+    # Never trust the form of this one: npm keeps what the author wrote.
+    if not isinstance(source, str):
+        return None
+    return f"github:{source}" if GITHUB_NAME.fullmatch(source) else source
+
+
+def _npm_proof(about):
+    return bool((about["dist"].get("attestations") or {}).get("provenance"))
+
+
+def _npm_history(address):
+    body = _ask(address)
+    versions, times = body["versions"], {version: at for version, at in body["time"].items() if version not in ("created", "modified", "unpublished")}
+    if not versions.keys() <= times.keys():
+        raise Unusable(NOT_UNDERSTOOD)
+    return sorted((_npm_publication(at, version, versions.get(version)) for version, at in times.items()), key=attrgetter("at"))
+
+
+def _npm_publication(at, version, about):
+    if about is None:
+        return Publication(at, version, None, None, False, True)
+    user = about.get("_npmUser") or {}
+    # Never take the name in this case: npm gives all workflows of all packages the same one.
+    account = None if user.get("trustedPublisher") else user.get("name")
+    proven = _npm_proof(about)
+    workflow = _github_name(_npm_source(about) or "") if user.get("trustedPublisher") or proven else None
+    return Publication(at, version, Account(account, account) if account else None, workflow, proven, False)
 
 
 def _crates(name):
@@ -170,7 +212,23 @@ def _crates(name):
     version = newest["num"]
     archives = [Archive(f"https://static.crates.io/crates/{crate['name']}/{crate['name']}-{version}.crate", "tar", True)]
     links, proven = [crate["repository"], crate["homepage"]], bool(newest["trustpub_data"])
-    return _release(name.replace("_", "-"), crate["name"].replace("_", "-"), version, links, crate["repository"], archives, lambda: proven)
+    return _release(
+        name.replace("_", "-"), crate["name"].replace("_", "-"), version, links, crate["repository"], archives, lambda: proven, lambda: _crates_history(crate, versions),
+    )
+
+
+def _crates_history(crate, versions):
+    if len(versions) != crate["num_versions"]:
+        raise Unusable(NOT_ALL)
+    return sorted(map(_crates_publication, versions), key=attrgetter("at"))
+
+
+def _crates_publication(row):
+    by, proof = row["published_by"], row["trustpub_data"]
+    # Never go by the login: it can be changed, and every version would then have a new publisher.
+    account = Account(f"#{by['id']}", by["login"]) if by else None
+    named = proof and proof.get("provider") == "github" and GITHUB_NAME.fullmatch(proof.get("repository") or "")
+    return Publication(row["created_at"], row["num"], account, (named.group().lower() if named else "") if proof else None, bool(proof), False)
 
 
 def _pypi(name):

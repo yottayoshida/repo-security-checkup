@@ -9,7 +9,7 @@ NEVER_CHECKED = (
     "What the words in files for AI coding tools ask a model to do, commands inside the text of a skill, and the scripts, programs and containers that hooks and MCP servers start. Also not a file that is downloaded first and run later, and the hooks and servers of tools other than Claude Code, except `.cursor/mcp.json`.",
     "Known vulnerabilities in a language itself, such as Go's standard library, Python or Node.js, and dependency files with a name that the plugin does not know.",
     "Secrets in pull requests, in commit messages, and in the files that gitleaks skips, such as images and lockfiles.",
-    "Other versions of your published packages than the one people get by default, packages at other registries, container images and release files. Also not whether somebody else published a version of your package.",
+    "Other versions of your published packages than the one people get by default, packages at other registries, container images and release files. Also not who published a version on PyPI, and on npm and crates.io not a version that somebody else published with your own account or workflow.",
     "The settings of your account or organization on GitHub or at a registry.",
 )
 FILES_SHOWN = 20
