@@ -45,9 +45,11 @@ The five oldest are named and the rest are counted. A `?` in a name stands for a
 - **No reminders for one repository:** move [the folder with its last result](data.md#what-is-saved) away. The next checkup there is then a first one, also in its other worktrees, so read the next section before you do it.
 - **`its last result cannot be read`:** run the checkup there. It says what to do.
 - **`could not be put on the list for reminders`:** the reminder comes only when you start Claude Code in that repository, until the script can write to `~/.local/state/repo-security-checkup/`.
+- **`The list for reminders could not be read`:** until the script can read that folder, the reminder comes only when you start Claude Code in a repository that you checked, and only for that one.
+- **Several worktrees:** the reminder names one of the folders in which you checked the repository. When you delete it, the reminder goes on with another one, and then with the main folder. In a clone that keeps its data in another folder (`git clone --separate-git-dir`), it can only go on with a folder in which you made a checkup, or started Claude Code after one.
 - **Not mentioned:** a repository that was never checked, and one whose folder you moved or deleted. When you start Claude Code in its new folder, or in another worktree of it, it is found again.
 - **A network drive that does not answer:** when a repository on the list is on it, the script is stopped after 10 seconds, and no reminder comes for any repository.
-- **git does not answer within 3 seconds:** a submodule, or a clone that keeps its data in another folder, can be left out this time.
+- **git does not answer within 3 seconds:** the folder in which you start Claude Code is not put on the list this time. If its repository is not on the list yet, no reminder comes for it.
 - **Claude does not see the reminder.** Name the folder when you ask for the checkup.
 
 The reminder is shown in the terminal. Other apps may not show it.

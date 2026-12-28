@@ -52,28 +52,48 @@ def reminder(allowed, cwd):
 
 
 def checked_clones(cwd):
-    clones, problems = {}, []
-    for common_dir, folder in store.clones():
-        common_dir = Path(os.path.realpath(common_dir))
-        folder = next((place for place in (folder, common_dir.parent) if belongs(place, common_dir)), None)
+    clones, checked, problems = {}, {}, []
+    try:
+        for common_dir, folder in store.clones():
+            checked.setdefault(Path(os.path.realpath(common_dir)), []).append(folder)
+    except OSError as error:
+        problems = [f"The list for reminders could not be read ({place_of(error)})."]
+    for common_dir, folders in checked.items():
+        folder = next((place for place in (*folders, common_dir.parent) if belongs(place, common_dir)), None)
         if folder:
             clones[common_dir] = folder
     here = git_path(cwd, "--git-common-dir", timeout=3)
-    if here and here not in clones and days_since_checkup(here) is not None:
+    # Never stop at a clone that is on the list when its data is elsewhere: only its folders lead to it, and this one can be the last that is left.
+    if here and not (here in clones and belongs(here.parent, here)) and days_since_checkup(here) is not None:
         root = git_path(cwd, "--show-toplevel", timeout=3)
         if root:
-            clones[here] = root
-            try:
-                store.remember(here, root)
-            except OSError as error:
-                problems = [f"{shown(root)} could not be put on the list for reminders ({place_of(error)})."]
+            clones.setdefault(here, root)
+            # Never try this when the list could not be read: the second problem would hide the first one.
+            if root not in checked.get(here, []) and not problems:
+                try:
+                    store.remember(here, root)
+                except OSError as error:
+                    problems = [f"{shown(root)} could not be put on the list for reminders ({place_of(error)})."]
     return clones, problems
 
 
 def belongs(folder, common_dir):
     # Never go by the path alone: another repository can be there now, and the checkup would be of that one.
-    link = folder / ".git"
-    return os.path.exists(link) and (os.path.realpath(link) == str(common_dir) or git_path(folder, "--git-common-dir", timeout=3) == common_dir)
+    # Never ask git either: the list can hold hundreds of folders, and the hook has 10 seconds for all of them.
+    data = folder / ".git"
+    try:
+        if data.is_file():
+            data = folder / path_in(data).removeprefix("gitdir: ")
+        shared = data / "commondir"
+        data = data / path_in(shared) if shared.is_file() else data
+        return data.is_dir() and os.path.realpath(data) == str(common_dir)
+    except (OSError, ValueError):
+        return False
+
+
+def path_in(file):
+    with file.open("rb") as text:
+        return os.fsdecode(text.read(10_000).rstrip(b"\r\n"))
 
 
 def days_since_checkup(common_dir):
