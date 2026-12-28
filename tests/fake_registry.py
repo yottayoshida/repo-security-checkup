@@ -65,6 +65,7 @@ class PublishedTest(GitHubTest):
     def setUp(self):
         super().setUp()
         self.web, self.requests, self.saved, self.day, self.known, self.times = {}, [], [], date(2026, 1, 1), {}, {}
+        self.year, self.tagged = 2099, set()
         self.show_repository()
         pause = mock.patch.object(registries, "SECONDS_BETWEEN_CRATES", 0)
         pause.start()
@@ -82,26 +83,37 @@ class PublishedTest(GitHubTest):
     def put(self, address, body, status=200, redirect=""):
         self.web[address] = (status, body if isinstance(body, bytes) else json.dumps(body).encode(), redirect)
 
+    def tag(self, *versions, form="v{}", commit=""):
+        # Never call git for this: some of these versions are too long for the name of a file.
+        commit = commit or (self.remote / "refs" / "heads" / "main").read_text("utf-8").strip()
+        new = {form.format(version) for version in versions} - self.tagged
+        with open(self.remote / "packed-refs", "a", encoding="utf-8") as file:
+            file.writelines(f"{commit} refs/tags/{name}\n" for name in sorted(new))
+        self.tagged |= new
+
     def time_of(self, version):
         # Never go by its place in the list: a version keeps its time when another one is removed.
         number = self.times.setdefault(version, len(self.times))
-        return f"2026-01-01T00:{number // 60:02}:{number % 60:02}.000"
+        return f"{self.year}-01-01T00:{number // 60:02}:{number % 60:02}.000"
 
-    def crate(self, name="tool", version="1.0.0", files=None, link=HERE, proven=True, archive=None, history=None):
+    def crate(self, name="tool", version="1.0.0", files=None, link=HERE, proven=True, archive=None, history=None, unknown=()):
+        history = history or [by(version, workflow="Owner/project" if proven else "")]
+        self.tag(*(one.version for one in history if one.version not in unknown))
         rows = [{
             "num": one.version, "created_at": f"{self.time_of(one.version)}000Z",
             "trustpub_data": {"provider": "github", "repository": one.workflow} if one.workflow else None,
             "published_by": {"id": sum(map(ord, one.account)), "login": one.account, "name": "Real Name"} if one.account and not one.workflow else None,
-        } for one in history or [by(version, workflow="Owner/project" if proven else "")]][::-1]
+        } for one in history][::-1]
         version = rows[0]["num"]
         about = {"name": name, "max_stable_version": version, "max_version": version, "repository": link, "homepage": None, "num_versions": len(rows)}
         self.put(f"https://crates.io/api/v1/crates/{name}", {"crate": about, "versions": rows})
         self.put(f"https://crates.io/api/v1/crates/{name}/{version}", {"version": {"num": version}})
         self.put(f"https://static.crates.io/crates/{name}/{name}-{version}.crate", archive or tar(files or {}, f"{name}-{version}/"))
 
-    def npm(self, name="tool", version="1.0.0", files=None, link=HERE, proven=True, history=None):
+    def npm(self, name="tool", version="1.0.0", files=None, link=HERE, proven=True, history=None, unknown=()):
         address, versions = f"https://registry.npmjs.org/{name.replace('/', '%2F')}", {}
         history = history or [by(version, workflow="Owner/project" if proven else "")]
+        self.tag(*(one.version for one in history if one.version not in unknown))
         for one in history:
             made_by = {"name": one.account, "email": "me@mail.example"} if one.account else None
             if one.workflow and not one.proof:

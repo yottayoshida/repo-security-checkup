@@ -10,8 +10,8 @@ from pathlib import Path
 
 from .model import Finding, SetupError, digest, read_json
 
-# Never save this as 1 again: a plugin from before the publishers were saved would drop them, and close the problems about them.
-FORMAT = 2
+# Never save this as 1 or 2 again: a plugin from before the publishers were saved, or were compared with the repository, would close the problems about them.
+FORMAT = 3
 FOLDER = "repo-security-checkup"
 FILE = "last.json"
 
@@ -27,8 +27,10 @@ def load(common_dir):
         text = ""
     try:
         data = read_json(text)
-        if not (data["format"] in (1, FORMAT) and data["commit"] and isinstance(data["tools"], dict) and datetime.fromisoformat(data["at"]).tzinfo):
+        if not (data["format"] in (1, 2, FORMAT) and data["commit"] and isinstance(data["tools"], dict) and datetime.fromisoformat(data["at"]).tzinfo):
             raise ValueError
+        if data["format"] == 2:
+            data["publishers"] = {name: {**known, "compared": known["until"]} for name, known in data.get("publishers", {}).items()}
         if not (_is_list_of_texts(data.get("scripts", [])) and all(map(_is_known, data.get("publishers", {}).values()))):
             raise ValueError
         data["findings"] = [Finding(**item) for item in data["findings"]]
@@ -43,7 +45,10 @@ def _is_list_of_texts(value):
 
 
 def _is_known(value):
-    return value.keys() == {"ids", "until", "level"} and _is_list_of_texts(value["ids"]) and isinstance(value["until"], str) and isinstance(value["level"], int)
+    return (
+        value.keys() == {"ids", "until", "level", "compared"} and _is_list_of_texts(value["ids"])
+        and _is_list_of_texts([value["until"], value["compared"]]) and isinstance(value["level"], int)
+    )
 
 
 def save(common_dir, data, findings):

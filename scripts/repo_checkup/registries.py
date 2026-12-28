@@ -34,7 +34,7 @@ NO_ANSWER = "the registry did not answer, or asked to try again later"
 NOT_SHOWN = (
     "npm does not show it, and does not say whether it is private or not there; if it is never published, say so in its manifest"
 )
-NO_TIME = "there was no time left for it, because asking about the other packages took too long"
+NO_TIME = "there was no time left for it, because looking at the other packages took too long"
 NOBODY_IS_TOLD = {NOT_GITHUB, NOT_PUBLIC, NOT_SHOWN}
 NO_NAME = "GitHub did not say whether a repository that the registry names is this one under an older name"
 NOT_UNDERSTOOD = "the registry gave an answer that this plugin does not know"
@@ -46,6 +46,7 @@ GITHUB_LINK = re.compile(
     r"([\w-]{1,39}/[\w.-]{1,100}?)(?:\.git)?(?:[/?#]\S*)?"
 )
 GITHUB_NAME = re.compile(r"[\w-]{1,39}/[\w.-]{1,100}", re.A)
+UPWARDS = re.compile(r"(?i)(?:\.|%2e){2}")
 NOT_AN_OWNER = ("sponsors", "orgs", "apps", "topics", "marketplace")
 HERE, ANOTHER, UNKNOWN = "here", "another", "unknown"
 
@@ -144,7 +145,8 @@ class Home:
 def _github_name(link):
     found = GITHUB_LINK.fullmatch(link.strip())
     name = found.group(1).lower() if found else ""
-    return "" if name.split("/")[0] in NOT_AN_OWNER else name
+    # Never read a link with `..`: it leads to another repository than the one it seems to name.
+    return "" if name.split("/")[0] in NOT_AN_OWNER or UPWARDS.search(link) else name
 
 
 def _release(name, answered_name, version, links, source, archives, proven, history=None):

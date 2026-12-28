@@ -4,6 +4,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `unknown-version`: a new stable version of your package on npm or crates.io is a problem when the repository has no tag and no commit for it. Before, a version that somebody published with your own account looked like one of yours.
+
+### Changed
+
+- The saved result has a new form, and the one of 0.1.0 is still read. If you go back to 0.1.0 after a checkup, it stops with an error and changes nothing.
+
 ## [0.1.0] - 2026-12-28
 
 The first release: one command that checks your own repository for security problems, and tells you what changed since the last checkup.

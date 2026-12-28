@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 
-from . import archives, gitleaks, ignore_list, manifests, publishers, registries, tools
+from . import archives, gitleaks, ignore_list, manifests, publishers, registries, tools, traces
 from .model import UNNAMED, Finding, Unit, Unusable, digest, plain
 from .source import NO_ANSWER, PARTIAL, SHALLOW, refs_missing
 
@@ -49,6 +49,7 @@ NOBODY_TO_ASK = "no manifest says any more that it is published, and nobody can 
 LOOK_YOURSELF = "whoever published a version can cause this, so look at the newest versions and who published them on the page of the registry"
 ANOTHER_REPOSITORY = "the registry says that it comes from another repository"
 NO_LINK = "the registry does not say which repository it comes from, so it may be a package of someone else"
+NOT_COMPARED = "{} not compared with the tags and commits of the repository"
 NOTHING_IN_COMMON = "none of its files is in the repository, so the files that do not belong there cannot be told apart"
 NOT_LISTED = "git did not list everything that is on the remote"
 MISSED_PLANTED = "gitleaks failed, or passed over some of its files"
@@ -105,8 +106,9 @@ def _look_at(source, folder, packages):
             package.conclude(problem)
         return []
     contents = Contents(source)
+    commits = traces.Traces(source, contents.problem)
     with ThreadPoolExecutor(4) as pool:
-        return [finding for found in pool.map(lambda package: package.look(home, contents, folder), packages) for finding in found]
+        return [finding for found in pool.map(lambda package: package.look(home, contents, commits, folder), packages) for finding in found]
 
 
 class Contents:
@@ -141,6 +143,7 @@ class Package:
         self.known, self.first_look = known, ""
         self.manifest = manifest.text if manifest else ""
         self.place = posixpath.dirname(manifest.path) if manifest else ""
+        self.reported = {key for finding in earlier if finding.part == PUBLISHERS for key in finding.keys}
         self.findings = {}
         self.read = self.held = 0
         old = {finding.part for finding in earlier} - {PUBLISHERS}
@@ -163,7 +166,7 @@ class Package:
             reason = unexpected
         self.parts.update(dict.fromkeys(parts, reason))
 
-    def look(self, home, contents, folder):
+    def look(self, home, contents, commits, folder):
         release = None
         with self._looking_at(*self.parts, unexpected=registries.NOT_UNDERSTOOD):
             release = self._newest()
@@ -171,10 +174,10 @@ class Package:
             self.unit.shown = f"{self.unit.name} {release.version if self.whole else f'({ONLY_PUBLISHERS})'}"
             self.parts.update(dict.fromkeys(self.parts, UNFINISHED))
             if self.known is not None:
-                self._see_who_published(release, home)
+                self._see_who_published(release, home, commits)
             if self.whole and self._is_ours(release, home):
                 if self.known is None and PUBLISHERS in self.parts:
-                    self._see_who_published(release, home)
+                    self._see_who_published(release, home, commits)
                 self._look_inside(release, contents, folder)
         if not self.unit.not_here:
             self.conclude(*dict.fromkeys(filter(None, self.parts.values())))
@@ -208,23 +211,57 @@ class Package:
                 raise Unusable(ANOTHER_REPOSITORY if whose == registries.ANOTHER else NO_LINK)
         return whose == registries.HERE
 
-    def _see_who_published(self, release, home):
+    def _see_who_published(self, release, home, commits):
         with self._looking_at(PUBLISHERS, unexpected=registries.NOT_UNDERSTOOD):
             history = publishers.History(self.unit.name, release.history(), home.is_here)
-            reported = {key for finding in self.earlier if finding.part == PUBLISHERS for key in finding.keys}
             if self.known is None:
-                self.known, self.first_look = history.first_look()
-            self._explain_removal(*self.old_versions)
-            found, known = history.problems(self.known, reported, self.unit.ignored)
-            for problem in found:
-                self._add(PUBLISHERS, problem.subject, publishers.SEVERITY[problem.subject], problem.entry, problem.label, shown=problem.shown, also=[problem.shown])
+                self.known, self.first_look = history.first_look(self._compare_all(history, release, commits))
+            # Never explain this before the version is gone: what is known about it can still change until then.
+            self._explain_removal(*(version for version in self.old_versions if version in history.gone))
+            found, known = history.problems(self.known, self.reported, self.unit.ignored)
+            self._add_all(found)
+            unknown, compared, problem = self._compare_new(history, release, home, commits)
+            self._add_all(unknown)
             if history.doubt:
                 raise Unusable(history.doubt)
-            self.known = known
+            # Never keep an earlier explanation for one of these: a key in it was taken for one while the version was still there.
+            explained = {digest(one.entry.removesuffix(publishers.UNKNOWN) + publishers.REMOVED) for one in unknown}
+            self.known = known._replace(compared=compared, ids=[key for key in known.ids if key not in explained])
+            if problem:
+                raise Unusable(problem)
+
+    def _add_all(self, problems):
+        for one in problems:
+            self._add(PUBLISHERS, one.subject, publishers.SEVERITY[one.subject], one.entry, one.label, shown=one.shown, also=[one.shown])
+
+    def _compare_all(self, history, release, commits):
+        try:
+            missing = commits.missing(self.registry, self.name, history.to_compare(release.version, ""))
+        except Unusable as error:
+            return f"nothing says which of them the repository has a tag or commit for, and later checkups will not say it either: {error}"
+        return f"no tag or commit in the repository for {publishers.shown([one.version for one in missing])}" if missing else ""
+
+    def _compare_new(self, history, release, home, commits):
+        wanted, newest = history.to_compare(release.version, self.known.compared, self.reported), history.live[-1].at
+        if not wanted:
+            return [], newest, ""
+        not_compared = NOT_COMPARED.format(publishers.shown([one.version for one in wanted]))
+        try:
+            if home.owns(release) == registries.HERE:
+                return list(map(history.unknown, commits.missing(self.registry, self.name, wanted))), newest, ""
+        except Unusable as error:
+            return [], self.known.compared, f"{not_compared}: {error}"
+        # Never close the ones that are open here: whoever publishes a version chooses which repository it names.
+        still_open = [problem for problem in map(history.unknown, wanted) if digest(problem.entry) in self.reported]
+        # Never say this about a package that no manifest names: one that was given to somebody else would never be Clear again.
+        return still_open, self.known.compared, f"{not_compared}; {LOOK_YOURSELF}" if self.whole and len(still_open) < len(wanted) else ""
 
     def _explain_removal(self, *versions):
-        removals = [digest(publishers.entry(self.unit.name, version, publishers.REMOVED)) for version in versions]
-        self.known = self.known._replace(ids=list(dict.fromkeys([*self.known.ids, *removals])))
+        for version in versions:
+            removed, unknown = (digest(publishers.entry(self.unit.name, version, subject)) for subject in (publishers.REMOVED, publishers.UNKNOWN))
+            # Never let a key explain why a version is gone that the repository does not know: whoever published it could have put the key there.
+            if removed not in self.known.ids and {removed, unknown}.isdisjoint((self.reported | self.findings.keys()) - self.unit.ignored):
+                self.known = self.known._replace(ids=[*self.known.ids, removed])
 
     def _look_inside(self, release, contents, folder):
         self.parts.update(dict.fromkeys([release.version, *(part for part in self.parts if part != PUBLISHERS)], UNFINISHED))
@@ -332,7 +369,7 @@ def _folders(path):
 
 
 def many(subject):
-    return subject not in (PROVENANCE, publishers.NEW)
+    return subject not in (PROVENANCE, publishers.NEW, publishers.UNKNOWN)
 
 
 def same_row(finding):

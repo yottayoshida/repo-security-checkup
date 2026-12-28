@@ -93,16 +93,18 @@ A version is not opened again to see whether a problem in it is still there, bec
 
 ## When a version came about in another way
 
-`new-publisher`, `workflow-skipped` and `removed-version` mean that a version on npm or crates.io did not come from where the versions before it came from ([the rules](coverage.md#published-packages)). Often there is a good reason: someone joined the project, you published by hand once, or you changed the service that publishes. If nobody in the project can say what it was, treat it as a break-in:
+`new-publisher`, `workflow-skipped` and `removed-version` mean that a version on npm or crates.io did not come from where the versions before it came from. `unknown-version` means that the repository has no tag and no commit for it ([the rules](coverage.md#published-packages)). Often there is a good reason: someone joined the project, you published by hand once, you changed the service that publishes, or you forgot to push. If nobody in the project can say what it was, treat it as a break-in:
 
 1. **Do not install that version**, and do not open it on your computer.
 2. **Shut the way in.** Revoke every token of the accounts that can publish the package, change their passwords, and look whether their mail address and two-factor sign-in are still their own. In the settings of the package, remove the owners and the trusted publishers that do not belong there: a trusted publisher needs no token, so it still works after all of them are revoked. If your own workflow published the version, look at what changed in it.
 3. **Report the version** to the registry, and tell the people who use the package which one it is.
 4. **Publish a clean version** when the way in is shut.
 
-If there was a good reason, put the line from the report on the ignore list. A line with `new-publisher` counts for everything that this account or repository publishes, also later. One with `?@` and a version, and the other two, count for that version only. On crates.io, an account that gets another name comes up again, and the old line also counts for somebody who takes the old name later. After a version without a workflow that you accepted, the next one without is not a problem, until a workflow publishes again. While an older one is still open, it is.
+If there was a good reason, put the line from the report on the ignore list. A line with `new-publisher` counts for everything that this account or repository publishes, also later. One with `?@` and a version, and the other three, count for that version only. On crates.io, an account that gets another name comes up again, and the old line also counts for somebody who takes the old name later. After a version without a workflow that you accepted, the next one without is not a problem, until a workflow publishes again. While an older one is still open, it is.
 
-A version that you removed from npm yourself is reported too, unless the plugin had found a key or a private file in it. A package that you gave to someone else is still looked at: accept the new owner with one line.
+**If you forgot to push** what you published, push it. An `unknown-version` is **No longer found** when the repository has the commit, or a tag on it, and the commit dates from no later than three days after the version was published. Use the commit that you know you published from. Do not take it from what the registry or the package says, because whoever published the version wrote that. If you do not know the commit, or it is newer than that, use the ignore list.
+
+A version that you removed from npm yourself is reported too, unless the plugin had found a key or a private file in it and it was not an open `unknown-version`. A package that you gave to someone else is still looked at: accept the new owner with one line.
 
 When `new-publisher` is **No longer found**, the registry has no version by that account any more. It can still be an owner of the package.
 
@@ -128,6 +130,7 @@ npm:mytool@1.2.3:github-pat:dist/example.js:12   # revoked on 2026-12-01
 npm:mytool:new-publisher:alice                   # joined the project in May
 npm:mytool@1.3.0:workflow-skipped                # published by hand, the runner was down
 npm:mytool@1.2.9:removed-version                 # we removed it, the build was broken
+npm:mytool@1.4.1:unknown-version                 # I built it on my laptop and never committed the number
 ```
 
 A line for a stray file can end with a folder and a `/`. It then hides everything in that folder. When files are added there, the report lists them under **Newly suppressed**. A key or a private file needs its full line, with the version, so that the same mistake in the next version is a new problem. If the report hides the file name because it looks like a key itself, the line needs the real name in its place. Write it only after that key is revoked too.
