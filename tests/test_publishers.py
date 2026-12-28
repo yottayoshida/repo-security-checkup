@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from fake_registry import HERE, REFS, PublishedTest, by
 
@@ -501,6 +502,27 @@ class WhatIsShownAndSaved(AboutPublishers, PublishedTest):
         found = self.look()
         self.assertEqual((found.unread, self.known), ({}, {}))
         self.assertNotIn(publishers.FIRST_LOOK, " ".join(unit.note for unit in found.units.values()))
+
+    def test_every_line_is_in_the_report_however_many_there_are_until_it_is_accepted(self):
+        old = [by("0.9.0"), by("1.0.0", workflow=OURS, proof=True)]
+        self.npm(history=old, files=CODE)
+        self.checkup_with(self.write_answers())
+        gone = [by(f"2.0.{number}", gone=True) for number in range(21)]
+        by_hand = [by(f"3.0.{number}") for number in range(30)]
+        unproven = [by(f"4.0.{number}", workflow=OURS, bare=True) for number in range(22)]
+        self.npm(history=[*old, *gone, *by_hand, *unproven], files=CODE)
+        section = self.checkup_with(self.write_answers()).section("New")
+        self.assertIn("`removed-version`: 1 more in 1 other places: `npm:tool@", section)
+        self.assertRegex(section, r"`workflow-skipped`: 10 more in 10 other places: `npm:tool@3[^\n]*: no workflow published it")
+        self.assertRegex(section, r"`workflow-skipped`: 2 more in 2 other places: `npm:tool@4[^\n]*: the registry has no proof")
+        entries = set(re.findall(r"`(npm:tool@[^`]+)`", section))
+        self.assertEqual(entries, {f"npm:tool@{one.version}:{'removed-version' if one.gone else 'workflow-skipped'}" for one in gone + by_hand + unproven})
+        self.publish({ignore_list.IGNORE_LIST: "\n".join(entries)})
+        for number in range(2):
+            report = self.checkup_with(self.write_answers())
+            self.assertNotIn("npm:tool@", report.section("New") + report.section("Still open"))
+            hidden = report.section("Suppressed" if number else "Newly suppressed")
+            self.assertEqual(len(set(re.findall(r"`(npm:tool@[^`]+)`", hidden))), 60 if number else 73)
 
     def test_every_line_can_be_accepted_as_the_report_gives_it(self):
         old = (by("1.0.0", "alice"), by("1.1.0", workflow=OURS))

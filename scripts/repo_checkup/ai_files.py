@@ -112,8 +112,12 @@ def coverage(units):
     return ". ".join(filter(None, [text + (f" ({kinds})" if kinds else ""), units[0].note]))
 
 
-def many(_):
-    return True
+def summed_up_as(_):
+    return ""
+
+
+def named(group):
+    return f"`{group[0].place}` ({group[0].label})"
 
 
 def same_row(finding):

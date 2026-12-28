@@ -201,11 +201,16 @@ class EachRule(CheckupTest):
             self.publish({f"{rule}/{path}": text for path, text in RISKY[rule].items()})
             self.assertEqual(self.check().verdict, verdict, rule)
 
-    def test_with_many_problems_is_counted_but_not_listed_in_full(self):
+    def test_with_many_problems_gives_every_line_but_only_20_on_a_line_of_their_own(self):
         self.publish({".mcp.json": json.dumps({f"server-{number}": {"command": f"npx package-{number}"} for number in range(25)})})
         section = self.check().section("New")
-        self.assertEqual(section.count(":unpinned-package:"), 20)
-        self.assertIn("`unpinned-package`: 5 more in 5 other places", section)
+        self.assertEqual(section.count("- **"), 21)
+        self.assertRegex(section, r"`unpinned-package`: 5 more in 5 other places: `ai:.mcp.json:unpinned-package:")
+        entries = set(re.findall(r"`(ai:[^`]+)`", section))
+        self.assertEqual(len(entries), 25)
+        self.assertEqual(set(re.findall(r"`(server-\d+)`", section)), {f"server-{number}" for number in range(25)})
+        self.publish({IGNORE_LIST: "\n".join(entries)})
+        self.assertEqual(self.check().verdict, "Clear")
 
     def test_is_silent_about_harmless_files_and_calls_them_checked(self):
         self.publish(HARMLESS)

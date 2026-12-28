@@ -6,6 +6,7 @@ import json
 import stat
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from helpers import CHECKUP, FIXED_CRATE, NPM_MANIFEST, RISKY_WORKFLOW, VULNERABLE_CRATE, CheckupTest, npm_lock, random_text
@@ -86,6 +87,13 @@ class NoCheckupIsMade(CheckupTest):
         self.git("remote", "remove", "origin")
         self.assertIn("no remote named origin", self.check(code=2).errors)
 
+    def test_in_a_clone_of_another_branch_until_the_command_in_the_error_has_run(self):
+        self.publish({"README.md": "x"})
+        self.branch("stable", {"stable.txt": "x"})
+        narrow = self.clone("--single-branch", "--branch", "stable")
+        self.follow(self.check(repo=narrow, code=2).errors, narrow)
+        self.assertEqual(self.check(repo=narrow).verdict, "Clear")
+
     def test_outside_a_repository(self):
         self.assertIn("not a git repository", self.check(repo=self.box, code=2).errors)
 
@@ -102,7 +110,43 @@ class NoCheckupIsMade(CheckupTest):
             self.assertEqual(report.saved, damaged)
 
 
+class ACloneThatIsBehind(CheckupTest):
+    def test_is_up_to_date_after_the_command_in_the_report_also_when_it_follows_another_branch(self):
+        self.publish({"README.md": "x"})
+        self.branch("stable", {"stable.txt": "x"})
+        narrow = self.clone("--single-branch", "--branch", "stable")
+        self._git("-C", str(narrow), "fetch", "-q", "origin", "main:refs/remotes/origin/main")
+        self.publish({"README.md": "y"})
+        behind = next(line for line in self.check(repo=narrow).section("Not checked").splitlines() if "latest commit on main" in line)
+        self.follow(behind, narrow)
+        self.assertNotIn("latest commit on main", self.check(repo=narrow).section("Not checked"))
+
+
 class TheSavedResult(CheckupTest):
+    def test_can_be_missing_and_the_error_says_what_the_next_checkup_starts_from(self):
+        self.publish({"README.md": "x"})
+        folder = self.repo / ".git" / "repo-security-checkup"
+        folder.mkdir(mode=0o500)
+        self.addCleanup(folder.chmod, 0o700)
+        first = self.check(code=3).errors
+        self.assertIn("the next checkup will be a first one again", first)
+        self.assertIn("This is the first checkup", self.check(code=3).text)
+        folder.chmod(0o700)
+        self.check()
+        folder.chmod(0o500)
+        self.assertIn("the next checkup will compare with an older one", self.check(code=3).errors)
+
+    def test_is_where_the_documents_say_in_every_kind_of_clone(self):
+        self.publish({"README.md": "x"})
+        apart = self.clone("--separate-git-dir", str(self.box / "apart.git"))
+        self.git("worktree", "add", "-q", str(self.box / "other"), "-b", "other")
+        for folder in (self.repo, self.box / "other", apart):
+            self.check(repo=folder)
+            for document in ("docs/data.md", "skills/repo-security-checkup/SKILL.md"):
+                with self.subTest(document, folder=folder.name):
+                    found = self.follow((CHECKUP.parent.parent / document).read_text("utf-8"), folder, "git rev-parse")
+                    self.assertTrue(Path(found, "repo-security-checkup", "last.json").is_file(), found)
+
     def test_is_private_never_committed_and_shared_between_worktrees(self):
         self.publish({"Cargo.lock": VULNERABLE_CRATE})
         self.check()

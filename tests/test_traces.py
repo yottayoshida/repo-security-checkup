@@ -312,6 +312,11 @@ class WhenTheRegistryNamesAnotherRepository(ForVersions, PublishedTest):
         self.publish(remove=["package.json"])
         self.assertEqual(self.new().sections, {"new": [UNKNOWN]})
 
+    def test_every_version_that_was_not_compared_is_named(self):
+        versions = [f"1.{number}.0" for number in range(2, 9)]
+        reason = self.new(*(by(version, "alice") for version in versions), unknown=versions, link=ELSEWHERE).unread["npm:tool"]
+        self.assertEqual([version for version in versions if f"`{version}`" not in reason], [], reason)
+
     def test_it_is_not_checked_when_github_does_not_say_which_one_it_is(self):
         self.after(*OLD, BUILT)
         self.publish(remove=["package.json"])

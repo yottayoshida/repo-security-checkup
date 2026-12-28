@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -217,8 +216,7 @@ class HistoryThatCannotBeRead(CheckupTest):
         narrow = self.clone("--single-branch")
         reason = self.reason(repo=narrow)
         self.assertIn("1 branch(es) or tag(s) that this clone does not have", reason)
-        command = re.search(r"`(git fetch [^`]+)`", reason).group(1)
-        subprocess.run(command, shell=True, cwd=narrow, check=True, capture_output=True)
+        self.follow(reason, narrow)
         self.assertIn(":feature.txt:", self.check(repo=narrow).section("New"))
 
     def test_does_not_miss_a_tag_when_its_commit_is_here(self):

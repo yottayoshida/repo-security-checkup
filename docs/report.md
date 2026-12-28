@@ -25,8 +25,10 @@ The line next to the result counts what is open, what was not checked, what was 
 | Newly suppressed | Hidden by your own settings, lists or comments for osv-scanner, zizmor, gitleaks or this plugin, and not listed as suppressed before |
 | Suppressed | Hidden the same way, and already listed as suppressed in the last checkup |
 | Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, the packages that could not be opened or asked about, and CISA's list when it could not be used |
-| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, everyone who had published your packages at the first checkup that could read it, the date of CISA's list and how many problems are on it, and the version of each tool |
+| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, everyone who had published your packages at the first checkup that could read it, the date of CISA's list and how many problems are on it, and the version of the tool behind each check. `nothing to check` means that there was nothing for that check to look at: no such file or package, for **Used in attacks** no known problem in a dependency, and for **GitHub settings** no remote on GitHub. It does not say whether the tool is installed |
 | Never checked by this plugin | What no checkup looks at, whatever the repository holds. **Clear** says nothing about these |
+
+One line can hold several problems of the same package or workflow. It starts with the worst rating, and when the ratings differ, each problem has its own. Some kinds of problems can come in large numbers, such as `removed-version` and `stray-file`. The first ones have a line each, and the rest share one. That line gives what you would put on the ignore list, up to about 10,000 characters, and counts what is left. Once these are on the list, the next report gives more. The rest is only counted in **No longer found** and **Suppressed**, and everywhere for guesses of [`generic-api-key`](#when-a-key-was-found).
 
 ## Reminders
 
@@ -40,7 +42,7 @@ Run /repo-security-checkup <folder>.
 The five oldest are named and the rest are counted. A `?` in a name stands for a character that cannot be shown safely. A repository is no longer mentioned after its next checkup, whatever the result of that checkup is. Two clones of the same repository count separately, because each has its own last result.
 
 - **Another number of days, or no reminders at all:** change `Days until a reminder` of this plugin in `/config`. `0` switches the reminder off.
-- **No reminders for one repository:** move its folder `.git/repo-security-checkup/` away. The next checkup there is then a first one, so read the next section before you do it.
+- **No reminders for one repository:** move [the folder with its last result](data.md#what-is-saved) away. The next checkup there is then a first one, also in its other worktrees, so read the next section before you do it.
 - **`its last result cannot be read`:** run the checkup there. It says what to do.
 - **`could not be put on the list for reminders`:** the reminder comes only when you start Claude Code in that repository, until the script can write to `~/.local/state/repo-security-checkup/`.
 - **Not mentioned:** a repository that was never checked, and one whose folder you moved or deleted. When you start Claude Code in its new folder, or in another worktree of it, it is found again.
@@ -52,7 +54,7 @@ The reminder is shown in the terminal. Other apps may not show it.
 
 ## When you removed a file on purpose
 
-The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move the folder `.git/repo-security-checkup/` away. The next checkup is then a first one. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it. It also takes every package that can run an [install script](coverage.md#install-scripts) by then as already there, everyone who has published one of [your packages](coverage.md#published-packages) by then as known, and every version of them as it is by then. All of these include open problems.
+The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move [the folder with the last result](data.md#what-is-saved) away. The next checkup is then a first one, in every worktree of the clone. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it. It also takes every package that can run an [install script](coverage.md#install-scripts) by then as already there, everyone who has published one of [your packages](coverage.md#published-packages) by then as known, and every version of them as it is by then. All of these include open problems.
 
 ## When a key was found
 
@@ -62,6 +64,8 @@ A key in the history cannot be fixed by deleting it: everyone who has the histor
 2. **Then put its line on the ignore list.** The report gives each key as `commit:file:rule:line`. Copy that line into `.gitleaksignore` on your default branch. The key moves to **Newly suppressed**. This also works when the commit is no longer on any branch.
 
 Do not do it in the other order: in a public repository, that list shows where the keys are.
+
+The rule `generic-api-key` only guesses, so it can find thousands of places. The report gives five of them for each file, and counts those after the first 20 files. Look at them first. When they are not keys, exclude the folder instead, as described below.
 
 If the report hides the file name because it looks like a key itself, or shows `?` or `…` for a part of it, the line does not work. Then exclude the commit in `.gitleaks.toml` instead, with `commits` under `[[allowlists]]`.
 

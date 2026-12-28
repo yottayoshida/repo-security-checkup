@@ -12,6 +12,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The saved result has a new form, and the one of 0.1.0 is still read. If you go back to 0.1.0 after a checkup, it stops with an error and changes nothing.
 
+### Fixed
+
+- In a clone that follows only some branches, the command in the error and in the report now gets the missing ones. `git fetch origin` did not, so the same message came back.
+- After the 20th problem of one kind, the report still gives what you can put on the ignore list, up to about 10,000 characters at once. Before, it only counted them. It also names every advisory of a package and every place in a workflow, not only the first five. Guesses of the rule `generic-api-key` are still counted.
+- When problems with different ratings share a line, each one shows its own.
+- When the very first result cannot be saved, the error no longer says that the next checkup compares with an older one.
+- The documents say where the last result is in a linked worktree and other clones without a `.git` folder, and that starting over counts for every worktree. They also say what `nothing to check` leaves open.
+
 ## [0.1.0] - 2026-12-28
 
 The first release: one command that checks your own repository for security problems, and tells you what changed since the last checkup.

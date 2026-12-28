@@ -245,7 +245,8 @@ class Package:
         wanted, newest = history.to_compare(release.version, self.known.compared, self.reported), history.live[-1].at
         if not wanted:
             return [], newest, ""
-        not_compared = NOT_COMPARED.format(publishers.shown([one.version for one in wanted]))
+        # Never shorten this list: nobody would look at a version that is left out.
+        not_compared = NOT_COMPARED.format(publishers.shown([one.version for one in wanted], len(wanted)))
         try:
             if home.owns(release) == registries.HERE:
                 return list(map(history.unknown, commits.missing(self.registry, self.name, wanted))), newest, ""
@@ -368,15 +369,17 @@ def _folders(path):
     return [path[: slash.end()] for slash in re.finditer("/", path)]
 
 
-def many(subject):
-    return subject not in (PROVENANCE, publishers.NEW, publishers.UNKNOWN)
+def summed_up_as(finding):
+    return None if finding.subject in (PROVENANCE, publishers.NEW, publishers.UNKNOWN) else finding.label
 
 
 def same_row(finding):
     return finding.check, finding.subject, finding.place
 
 
+def named(group):
+    return f"`{group[0].place}` ({len(group)} files)" if len(group) > 1 else f"`{group[0].detail}`"
+
+
 def row(group):
-    first = group[0]
-    label = f": {first.label}" if first.label else ""
-    return f"`{first.subject}`: " + (f"`{first.place}` ({len(group)} files)" if len(group) > 1 else f"`{first.detail}`") + label
+    return ": ".join(filter(None, [f"`{group[0].subject}`", named(group), group[0].label]))

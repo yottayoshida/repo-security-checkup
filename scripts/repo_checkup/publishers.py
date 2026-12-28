@@ -141,5 +141,5 @@ def _short(form, text):
     return text if form.fullmatch(text) else f"?{digest(text)[:DIGITS]}"
 
 
-def shown(versions):
-    return listed([f"`{_short(VERSION, version)}`" for version in reversed(versions)], PLACES_SHOWN)
+def shown(versions, limit=PLACES_SHOWN):
+    return listed([f"`{_short(VERSION, version)}`" for version in reversed(versions)], limit)

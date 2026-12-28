@@ -37,7 +37,7 @@ def load(common_dir):
         return data
     except (ValueError, KeyError, TypeError, AttributeError):
         # Not a first run: starting over here would drop every problem that is still open.
-        raise SetupError(f"The last result could not be read: {path}\nMove that file away to start over without it.") from None
+        raise SetupError(f"The last result could not be read: {path}\nMove that file away to start over without it, in every worktree of this clone.") from None
 
 
 def _is_list_of_texts(value):
