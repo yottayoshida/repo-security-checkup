@@ -31,19 +31,24 @@ def git_path(start, flag, **options):
     return Path(os.fsdecode(done.stdout.rstrip(b"\n"))).resolve() if done.code == 0 and done.stdout.strip() else None
 
 
+def locate(repo_path):
+    if not tools.find("git"):
+        raise SetupError("git is not installed.")
+    root = git_path(repo_path, "--show-toplevel")
+    if not root:
+        raise SetupError("This is not a git repository with a working tree.")
+    common_dir = git_path(root, "--git-common-dir")
+    if not common_dir:
+        raise SetupError("git could not find this repository's data.")
+    return root, common_dir
+
+
 class Source:
     # Never read the working tree: a branch or an unsaved edit would then decide
     # what is still open on the default branch.
 
-    def __init__(self, repo_path):
-        if not tools.find("git"):
-            raise SetupError("git is not installed.")
-        self.root = git_path(repo_path, "--show-toplevel")
-        if not self.root:
-            raise SetupError("This is not a git repository with a working tree.")
-        self.common_dir = git_path(self.root, "--git-common-dir")
-        if not self.common_dir:
-            raise SetupError("git could not find this repository's data.")
+    def __init__(self, root, common_dir):
+        self.root, self.common_dir = root, common_dir
         self.host, self.repository, self.github = self._remote()
         self.branch, remote_commit, refs = self._default_branch()
         self.remote_tips = None if refs is None else list(refs.values())

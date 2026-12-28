@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - After the 20th problem of one kind, the report still gives what you can put on the ignore list, up to about 10,000 characters at once. Before, it only counted them. It also names every advisory of a package and every place in a workflow, not only the first five. Guesses of the rule `generic-api-key` are still counted.
 - When problems with different ratings share a line, each one shows its own.
 - When the very first result cannot be saved, the error no longer says that the next checkup compares with an older one.
+- Only one checkup of a clone runs at a time, also from several worktrees. Before, one that asked your remote earlier and ended later replaced the newer result with its older one. Version 0.1.0 does not know about this and can still do it.
 - The documents say where the last result is in a linked worktree and other clones without a `.git` folder, and that starting over counts for every worktree. They also say what `nothing to check` leaves open.
 
 ## [0.1.0] - 2026-12-28

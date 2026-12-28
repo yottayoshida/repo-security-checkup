@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import stat
+import sys
 import tempfile
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +17,29 @@ from .model import Finding, SetupError, digest, read_json
 FORMAT = 3
 FOLDER = "repo-security-checkup"
 FILE = "last.json"
+BUSY = (
+    "Another checkup of this clone is running, maybe in another worktree or session. Wait for its report, or check again when it has ended."
+    " In a large repository it can take more than half an hour. If it never ends, look for a process with `checkup.py` in its command that was stopped or hangs."
+)
+NOT_LOCKED = "The folder with the git data of this clone cannot be locked, so another checkup at the same time could replace the result of this one with an older one.\n"
+
+
+@contextmanager
+def only_one(common_dir):
+    # Never make a file for this: a checkup that was killed would leave it behind, and every later one would stop.
+    handle = None
+    try:
+        try:
+            handle = os.open(common_dir, os.O_RDONLY)
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SetupError(BUSY) from None
+        except OSError:
+            print(NOT_LOCKED, file=sys.stderr)
+        yield
+    finally:
+        if handle is not None:
+            os.close(handle)
 
 
 def load(common_dir):

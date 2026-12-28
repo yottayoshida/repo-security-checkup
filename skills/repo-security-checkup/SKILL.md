@@ -21,7 +21,7 @@ It looks at the default branch as this clone last fetched it, not at the files b
 
 If Claude Code shows only the start of the report and saves the whole output to a file, read the rest there: what was not checked stands at the end.
 
-If it says that the result could not be saved, or that the repository could not be put on the list for reminders, pass that on: the report itself is fine. If it prints `No checkup was made`, pass on the reason and stop. Never delete or edit its saved result to get past an error.
+If it says that the result could not be saved, that the folder with the git data cannot be locked, or that the repository could not be put on the list for reminders, pass that on: the report itself is fine. If it prints `No checkup was made`, pass on the reason and stop. Only when the reason is another checkup of this clone, and you started that one, wait for its report and go on with that. Never end a checkup that you did not start. Never delete or edit its saved result to get past an error.
 
 ## Tell the user
 
