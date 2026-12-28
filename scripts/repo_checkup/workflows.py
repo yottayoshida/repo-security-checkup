@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import tools
 from .batch import ask_together
-from .model import PLACES_SHOWN, Finding, Unit, listed, plain
+from .model import Finding, Unit, own_rating, plain
 
 CHECK = "workflows"
 TITLE = "GitHub Actions"
@@ -68,8 +68,13 @@ def run(source, folder, earlier=()):
 
 
 def row(group):
-    places = listed([f"`{finding.place}`" for finding in group], PLACES_SHOWN)
-    return f"`{group[0].subject}` in {places}: {group[0].label}"
+    places = Counter(_place(finding, group) for finding in group)
+    return f"`{group[0].subject}` in {', '.join(place + (f' ({count} times)' if count > 1 else '') for place, count in places.items())}: {group[0].label}"
+
+
+def _place(finding, group):
+    rating = own_rating(finding, group)
+    return f"`{finding.place}`" + (f" ({rating})" if rating else "")
 
 
 def _check(units, tree, planted, token):

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from itertools import accumulate
+
 from .model import SEVERITIES, listed, plain, verdict
 
 NEVER_CHECKED = (
@@ -9,10 +11,12 @@ NEVER_CHECKED = (
     "What the words in files for AI coding tools ask a model to do, commands inside the text of a skill, and the scripts, programs and containers that hooks and MCP servers start. Also not a file that is downloaded first and run later, and the hooks and servers of tools other than Claude Code, except `.cursor/mcp.json`.",
     "Known vulnerabilities in a language itself, such as Go's standard library, Python or Node.js, and dependency files with a name that the plugin does not know.",
     "Secrets in pull requests, in commit messages, and in the files that gitleaks skips, such as images and lockfiles.",
-    "The files in other versions of your published packages than the one people get by default, packages at other registries, container images and release files. Also not who published a version on PyPI. On npm and crates.io, a version that somebody else published with your own account is only found when the repository has no tag or commit for it, and one from your own workflow is not found.",
+    "The files in other versions of your published packages than the one people get by default, except for problems that were found in them before. Also not packages at other registries, container images and release files, and not who published a version on PyPI. On npm and crates.io the plugin looks at who published each version since the first checkup, but one that somebody else published with your own account is only found when the repository has no tag or commit for it, and one from your own workflow is not found.",
     "The settings of your account or organization on GitHub or at a registry.",
 )
-FILES_SHOWN = 20
+LINES_SHOWN = 20
+# Never raise this to have all names at once: whoever publishes a package chooses the names of its files, up to 50,000 of them, and Claude reads them.
+NAMES_LENGTH = 10_000
 WHY_FILE_GONE = (
     "The file they were found in is no longer among the files that this plugin checks. It may have been removed, renamed"
     " or replaced by something the plugin cannot read, so they stay open."
@@ -23,8 +27,8 @@ def render(source, checks, units, comparison, previous, versions):
     missing = [unit for unit in units if not unit.checked]
     exploited = [finding for finding in comparison.to_keep() if finding.exploited]
 
-    def section(title, findings, dates=False, note="", more=""):
-        return _section(title, findings, {check.CHECK: check for check in checks}, dates, note, more)
+    def section(title, findings, dates=False, note="", more="", brief=False):
+        return _section(title, findings, {check.CHECK: check for check in checks}, dates, note, more, brief)
 
     lines = [
         f"# Security checkup: {source.repository}",
@@ -44,10 +48,10 @@ def render(source, checks, units, comparison, previous, versions):
         note="Found in an earlier checkup, not always the last one. This run could not confirm that they are fixed, so they stay open.",
     )
     lines += section("File gone", comparison.file_gone, dates=True, note=_file_gone_note(comparison.file_gone, checks))
-    lines += section("No longer found", comparison.gone, note=_version_note(comparison.gone, checks, previous, versions), more="WHY_GONE")
+    lines += section("No longer found", comparison.gone, note=_version_note(comparison.gone, checks, previous, versions), more="WHY_GONE", brief=True)
     hidden = "Hidden by this repository's own settings, lists or comments for osv-scanner, zizmor, gitleaks or this plugin"
     lines += section("Newly suppressed", comparison.newly_suppressed, note=f"{hidden}. Not listed as suppressed there before.")
-    lines += section("Suppressed", comparison.suppressed, note=f"{hidden}.")
+    lines += section("Suppressed", comparison.suppressed, note=f"{hidden}.", brief=True)
     if missing:
         lines += ["", "## Not checked", ""] + _not_checked(missing)
     lines += ["", "## Checked", ""] + [_coverage(check, units, versions) for check in checks]
@@ -61,24 +65,23 @@ def _baseline(previous):
     return f"Compared with the checkup of {plain(previous['at'])[:10]}, which looked at `{plain(previous['commit'])[:7]}`."
 
 
-def _section(title, findings, checks, dates, note, more):
+def _section(title, findings, checks, dates, note, more, brief):
     if not findings:
         return []
     note = " ".join(filter(None, [note, *(getattr(check, more, "") for check in _found_by(findings, checks.values()))]))
     rows = {}
     for finding in sorted(findings, key=lambda f: (not f.exploited, SEVERITIES.index(f.severity), f.check, f.place, f.subject)):
         same_row = getattr(checks[finding.check], "same_row", lambda f: (f.check, f.unit, f.subject))
-        # Never put one that is used in attacks on a line with others: the line would show the rating of the worst, and could leave it out.
+        # Never put one that is used in attacks on a line with others: the mark stands for the whole line.
         rows.setdefault((bool(finding.exploited), finding.newly_exploited, same_row(finding)), []).append(finding)
-    many = {}
+    alike = {}
     for key, (first, *_) in rows.items():
-        if hasattr(checks[first.check], "many") and checks[first.check].many(first.subject):
-            many.setdefault((first.check, first.subject), []).append(key)
-    left_out = [[rows.pop(key) for key in keys[FILES_SHOWN:]] for keys in many.values()]
+        words = getattr(checks[first.check], "summed_up_as", lambda _: None)(first)
+        if words is not None:
+            alike.setdefault((first.check, first.subject, words), []).append(key)
+    left_out = {kind: [rows.pop(key) for key in keys[LINES_SHOWN:]] for kind, keys in alike.items()}
     lines = [_row(group, checks[group[0].check], dates) for group in rows.values()]
-    for groups in filter(None, left_out):
-        first = groups[0][0]
-        lines.append(f"- **{first.severity}** `{first.subject}`: {sum(map(len, groups))} more in {len(groups)} other places")
+    lines += [_summed_up(groups, checks[check], words, brief) for (check, _, words), groups in left_out.items() if groups]
     return ["", f"## {title}", ""] + ([note, ""] if note else []) + lines
 
 
@@ -91,6 +94,15 @@ def _row(group, check, dates):
     since = f", open since {min(f.first_seen for f in group)}" if dates else ""
     mark = f", **used in attacks{' (new)' if group[0].newly_exploited else ''}**" if group[0].exploited else ""
     return f"- **{group[0].severity}**{mark} {check.row(group)}{since}" + (f" <{group[0].link}>" if group[0].link else "")
+
+
+def _summed_up(groups, check, words, brief):
+    first = groups[0][0]
+    count = f"{sum(map(len, groups))} more in {len(groups)} other places"
+    # Never name them where nobody has to put them on a list any more: the same long line would come back in every report.
+    names = [] if brief or not hasattr(check, "named") else list(map(check.named, groups))
+    fitting = sum(length <= NAMES_LENGTH for length in accumulate(map(len, names)))
+    return f"- **{first.severity}** " + ": ".join(filter(None, [f"`{first.subject}`", count, listed(names, fitting), words]))
 
 
 def _file_gone_note(findings, checks):

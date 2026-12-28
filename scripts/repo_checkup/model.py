@@ -25,6 +25,10 @@ def listed(items, limit):
     return ", ".join(items[:limit]) + more
 
 
+def own_rating(finding, group):
+    return finding.severity if any(other.severity != finding.severity for other in group) else ""
+
+
 def digest(text):
     # Never save the name of a file itself: it can hold a secret.
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()

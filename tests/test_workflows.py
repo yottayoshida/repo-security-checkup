@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 
 from helpers import RISKY_WORKFLOW, SAFE_WORKFLOW, CheckupTest
@@ -103,6 +104,20 @@ class ProblemsThatLookAlike(CheckupTest):
 
     def workflow(self, steps, job="build"):
         return f"name: x\non: push\npermissions: {{}}\njobs:\n  {job}:\n    runs-on: ubuntu-latest\n    steps:\n{steps}"
+
+    def test_keep_their_own_ratings_on_one_line(self):
+        risky, harmless = "      - run: echo ${{ github.head_ref }}\n", "      - run: echo ${{ steps.x.outputs.y }}\n"
+        self.publish({PATH: self.workflow(harmless + risky * 6).replace("on: push", "on: pull_request")})
+        line = next(line for line in self.check().section("New").splitlines() if "`template-injection`" in line)
+        self.assertTrue(line.startswith("- **high** `template-injection` in "), line)
+        self.assertEqual(
+            sorted(re.findall(r"`[^`]+:(\d+)` \((\w+)\)", line)), sorted([*((str(row), "high") for row in range(9, 15)), ("8", "info")]),
+        )
+
+    def test_name_a_place_once_and_say_how_many_are_there(self):
+        self.publish({PATH: self.workflow("      - run: echo ${{ github.head_ref }} ${{ github.event.issue.title }}\n").replace("on: push", "on: pull_request")})
+        line = next(line for line in self.check().section("New").splitlines() if "`template-injection`" in line)
+        self.assertIn(f"in `{PATH}:8` (2 times): ", line)
 
     def test_a_new_one_is_not_mistaken_for_a_hidden_one(self):
         hidden = "      - uses: actions/setup-node@v4 # zizmor: ignore[unpinned-uses]\n"

@@ -203,6 +203,10 @@ class CheckupTest(unittest.TestCase):
         others = [place for place in os.environ["PATH"].split(os.pathsep) if not any(Path(place, tool).exists() for tool in tools)]
         return os.pathsep.join([str(folder), *others, "/usr/bin", "/bin"])
 
+    def follow(self, advice, folder, command="git fetch"):
+        written = re.search(rf"`({command} [^`]+)`", advice).group(1)
+        return subprocess.run(written, shell=True, cwd=folder, check=True, capture_output=True, text=True).stdout.strip()
+
     def check(self, repo=None, code=0, limit=240, **env):
         done = subprocess.run(
             [sys.executable, "-I", str(CHECKUP), "--repo", str(repo or self.repo)],

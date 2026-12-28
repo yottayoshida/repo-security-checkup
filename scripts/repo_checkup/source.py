@@ -18,7 +18,9 @@ GITHUB_HOSTS = ("github.com", "www.github.com", "ssh.github.com")
 URL = re.compile(r"[\w+.-]+://(?:[^/]*@)?([^/:@]+)(?::\d*)?(?:/(.*))?", re.S)
 SCP_LIKE = re.compile(r"(?:[^/@]*@)?([^/:@]+):(?!//)(.*)", re.S)
 
-OUT_OF_DATE = "the remote has other commits; run `git fetch origin` and check again"
+# Never shorten this to `git fetch origin`: a clone that follows only some branches would not get the others.
+FETCH = "git fetch origin '+refs/heads/*:refs/remotes/origin/*' --tags"
+OUT_OF_DATE = f"the remote has other commits; run `{FETCH}` and check again"
 SHALLOW = "this clone is shallow, so older commits are missing; run `git fetch --unshallow origin` and check again"
 PARTIAL = "this clone leaves out file contents (a partial clone); check a full clone instead"
 NO_ANSWER = "the remote did not answer, so its tags and newer commits were not looked at"
@@ -49,7 +51,7 @@ class Source:
         ref = f"refs/remotes/origin/{self.branch}"
         found = self._git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
         if found.code != 0:
-            raise SetupError(f"This clone has no copy of `{plain(self.branch)}` from origin. Run `git fetch origin`, then check again.")
+            raise SetupError(f"This clone has no copy of `{plain(self.branch)}` from origin. Run `{FETCH}`, then check again.")
         self.commit = found.stdout.decode().strip()
         self.date = self._git("show", "-s", "--format=%cs", self.commit).stdout.decode().strip()
         self.entries = self._list_files()
@@ -223,8 +225,7 @@ def _earlier(dates):
 
 
 def refs_missing(count):
-    command = "git fetch origin '+refs/heads/*:refs/remotes/origin/*' --tags"
-    return f"the remote has {count} branch(es) or tag(s) that this clone does not have; run `{command}` and check again"
+    return f"the remote has {count} branch(es) or tag(s) that this clone does not have; run `{FETCH}` and check again"
 
 
 def github_name(text):

@@ -16,7 +16,11 @@
 
 ## What is saved
 
-The last result is saved in `.git/repo-security-checkup/`, readable only by you. It holds what the report holds, the names of all npm packages that could already run a script at the first checkup, and, for each of your packages on npm and crates.io, one hash for every account, other repository and removed version that does not count as a problem, the time of the last compared version that is not an open problem, whether a workflow published that one, with or without proof, and the time of the last version that was compared with the tags and commits of the repository. The hashes keep the file short. They do not hide a name from someone who can guess it. It is never committed or pushed, it is shared by all worktrees of the clone, and it disappears with the clone.
+The last result is saved in the folder `repo-security-checkup`, inside the one where git keeps the data of the clone, and only you can read it. Mostly that is `.git/repo-security-checkup/`. In a linked worktree, a submodule or a clone that keeps its data in another folder, `.git` is a file. There, this command prints the folder to look in:
+
+`git rev-parse --path-format=absolute --git-common-dir`
+
+The result holds what the report holds, the names of all npm packages that could already run a script at the first checkup, and, for each of your packages on npm and crates.io, one hash for every account, other repository and removed version that does not count as a problem, the time of the last compared version that is not an open problem, whether a workflow published that one, with or without proof, and the time of the last version that was compared with the tags and commits of the repository. The hashes keep the file short. They do not hide a name from someone who can guess it. It is never committed or pushed, it is shared by all worktrees of the clone, and it disappears when you delete the folder where git keeps the data.
 
 The folder of every repository that you checked is listed in `~/.local/state/repo-security-checkup/`, so that the [reminder](report.md#reminders) can find it. The list holds nothing but those folders. It stays when you delete a clone or remove the plugin. You can delete it at any time; a repository is listed again after its next checkup, or when you start Claude Code in it.
 
@@ -26,7 +30,7 @@ While the checkup runs, the tools work in a temporary folder that only you can r
 
 If you build container images with `COPY . .`, keep `.git` in `.dockerignore`.
 
-To start over, move the folder `.git/repo-security-checkup/` away. The next checkup then takes [some open problems](report.md#when-you-removed-a-file-on-purpose) as already known.
+To start over, move [the folder with the last result](#what-is-saved) away. This starts over for every worktree of the clone. The next checkup then takes [some open problems](report.md#when-you-removed-a-file-on-purpose) as already known.
 
 ## What runs on its own
 

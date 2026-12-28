@@ -175,7 +175,7 @@ Every report ends with a list of what the plugin never checks.
 
 - macOS or Linux, Python 3.9 or later, git 2.36 or later, and curl
 - Claude Code 2.1.275 or later. Without Claude, clone this repository and run `python3 -I scripts/checkup.py --repo <path>`
-- The four tools: [osv-scanner](https://google.github.io/osv-scanner/installation/), [zizmor](https://docs.zizmor.sh/installation/), [gitleaks](https://github.com/gitleaks/gitleaks#installing) and [gh](https://github.com/cli/cli#installation). A missing one is reported, never installed behind your back
+- The four tools: [osv-scanner](https://google.github.io/osv-scanner/installation/), [zizmor](https://docs.zizmor.sh/installation/), [gitleaks](https://github.com/gitleaks/gitleaks#installing) and [gh](https://github.com/cli/cli#installation). A missing one is reported when the repository holds something for it to check. It is never installed behind your back
 - `gh auth login`, so that gh can read your settings on GitHub and zizmor can use its rules that ask GitHub. A token in `GH_TOKEN` or `GITHUB_TOKEN` is used before that sign-in. Settings that the sign-in or token cannot see, usually because it has no admin rights, are listed as not checked. The rest of the checkup still works
 - A clone with a remote named `origin`
 - Up to a few hundred megabytes for the lists of known vulnerabilities, which the first checkup downloads

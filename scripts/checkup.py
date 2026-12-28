@@ -59,7 +59,8 @@ def checkup(repo_path):
     try:
         store.save(source.common_dir, record, comparison.to_keep())
     except OSError:
-        print("\nThis result could not be saved, so the next checkup will compare with an older one.", file=sys.stderr)
+        then = "compare with an older one" if previous else "be a first one again"
+        print(f"\nThis result could not be saved, so the next checkup will {then}.", file=sys.stderr)
         return 3
     try:
         store.remember(source.common_dir, source.root)

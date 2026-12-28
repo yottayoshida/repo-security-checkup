@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from . import tools
 from .batch import ask_together
-from .model import PLACES_SHOWN, SEVERITIES, UNNAMED, Finding, Unit, listed, plain, python_name, read_json
+from .model import SEVERITIES, UNNAMED, Finding, Unit, own_rating, plain, python_name, read_json
 
 CHECK = "dependencies"
 TITLE = "Dependencies"
@@ -99,14 +99,13 @@ def run(source, folder, earlier=()):
 
 
 def row(group):
-    # Never leave out one that is used in attacks: nothing else in the report names it.
-    labels = listed([_label(finding) for finding in group], len(group) if group[0].exploited else PLACES_SHOWN)
-    return f"`{group[0].subject}` in `{group[0].place}`: {labels}"
+    # Never leave one out: nothing else in the report gives its number, and without that nobody can look it up or hide it.
+    return f"`{group[0].subject}` in `{group[0].place}`: {', '.join(_label(finding, group) for finding in group)}"
 
 
-def _label(finding):
+def _label(finding, group):
     numbers = [number for number in finding.exploited if number != finding.label]
-    return f"{finding.label} ({', '.join([*numbers, finding.detail])})"
+    return f"{finding.label} ({', '.join(filter(None, [*numbers, own_rating(finding, group), finding.detail]))})"
 
 
 def _inventory(source):

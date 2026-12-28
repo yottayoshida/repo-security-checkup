@@ -267,8 +267,9 @@ def _findings(unit, hits, shown, secret_names):
     return findings
 
 
-def many(subject):
-    return subject == GUESS
+# Never add named() here as the other checks have it: only guesses are summed up, and a folder of test data can hold thousands.
+def summed_up_as(finding):
+    return "" if finding.subject == GUESS else None
 
 
 def same_row(finding):
