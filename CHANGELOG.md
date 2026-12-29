@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `no-review`: when two or more people can push, it is a problem that a change can get into the default branch without an approval.
 - `replaceable-releases`: in a public repository with releases, it is a problem that immutable releases are off.
 
+### Changed
+
+- Guesses of `generic-api-key` start with the file that has the most lines with one, and the report says for each file how many lines that is. Files whose names are hidden come after them.
+
 ### Fixed
 
 - Without admin rights on the repository, `force-push` and `dependabot-alerts` were always listed as not checked, although GitHub shows both to people who can push.

@@ -70,10 +70,11 @@ def _section(title, findings, checks, dates, note, more, brief):
         return []
     note = " ".join(filter(None, [note, *(getattr(check, more, "") for check in _found_by(findings, checks.values()))]))
     rows = {}
-    for finding in sorted(findings, key=lambda f: (not f.exploited, SEVERITIES.index(f.severity), f.check, f.place, f.subject)):
+    for finding in sorted(findings, key=lambda f: (*_rank(f), f.place, f.subject)):
         same_row = getattr(checks[finding.check], "same_row", lambda f: (f.check, f.unit, f.subject))
         # Never put one that is used in attacks on a line with others: the mark stands for the whole line.
         rows.setdefault((bool(finding.exploited), finding.newly_exploited, same_row(finding)), []).append(finding)
+    rows = dict(sorted(rows.items(), key=lambda row: (*_rank(row[1][0]), getattr(checks[row[1][0].check], "order", lambda _: ())(row[1]))))
     alike = {}
     for key, (first, *_) in rows.items():
         words = getattr(checks[first.check], "summed_up_as", lambda _: None)(first)
@@ -83,6 +84,10 @@ def _section(title, findings, checks, dates, note, more, brief):
     lines = [_row(group, checks[group[0].check], dates) for group in rows.values()]
     lines += [_summed_up(groups, checks[check], words, brief) for (check, _, words), groups in left_out.items() if groups]
     return ["", f"## {title}", ""] + ([note, ""] if note else []) + lines
+
+
+def _rank(finding):
+    return not finding.exploited, SEVERITIES.index(finding.severity), finding.check
 
 
 def _found_by(findings, checks):
