@@ -11,13 +11,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `actions-disabled` tells you when the default branch has workflows and GitHub Actions is off for the repository.
 - `no-review`: when two or more people can push, it is a problem that a change can get into the default branch without an approval.
 - `replaceable-releases`: in a public repository with releases, it is a problem that immutable releases are off.
+- `old-runtime` and `ended-runtime`: a version of Node.js in a Dockerfile, a workflow or a version file is a problem when a later security release of its series is out, or when the series gets no security updates any more.
+- `frozen-packages`, `no-updates` and `trusted-certificate`: it is a problem when a Dockerfile takes Debian or Ubuntu packages as they were on a day more than 30 days ago, builds on a pinned image that nothing updates, or makes the image trust a certificate from the repository.
 - `unreleased-fix`: a fix that a changelog lists under Security, but in no released version yet, is a problem.
 - `unpublished-advisory`: in a public repository, a security advisory that is still a draft is a problem when the version with the fix has a tag, or when nobody changed it for 30 days.
 - `unanswered-report`: in a public repository, a vulnerability that somebody reported privately is a problem until somebody accepts or closes the report.
 
 ### Changed
 
-- If you go back to 0.2.0 after a checkup that found an `unreleased-fix`, it stops with an error and changes nothing.
+- If you go back to 0.2.0 after a checkup that found an `unreleased-fix` or one of the problems with a version outside a lockfile, it stops with an error and changes nothing.
 - Guesses of `generic-api-key` start with the file that has the most lines with one, and the report says for each file how many lines that is. Files whose names are hidden come after them.
 
 ### Fixed

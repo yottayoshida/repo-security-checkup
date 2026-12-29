@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import posixpath
 import re
 from collections import namedtuple
 
 from . import ignore_list
 from .model import Finding, Unit, digest, listed, plain
-from .source import NO_ANSWER, SYMLINK
+from .source import NO_ANSWER, own_files
 
 CHECK = "changelogs"
 TITLE = "Changelogs"
@@ -22,7 +21,6 @@ NO_RELEASE = "The fixes under Security in {} are not listed, because no earlier 
 
 NAMED = re.compile(r"(changelog|changes|history|news|releases|release[-_]?notes)(\.(md|markdown|rst|txt))?", re.I)
 MARKDOWN = (".md", ".markdown")
-NOT_YOURS = {"node_modules", "vendor", "third_party"}
 HEADING = re.compile(r" {0,3}(#{1,6})[ \t]+(.+)")
 BOLD = re.compile(r" {0,3}\*\*([^*]+)\*\*:?\s*")
 LEVEL_OF_BOLD, LEVEL_OF_ENTRY = 7, 8
@@ -42,8 +40,8 @@ Entry = namedtuple("Entry", "block number level lines")
 
 def run(source, folder, earlier=()):
     entries, note = ignore_list.read(source, CHECK, ENTRY, WANTED)
-    paths = {path for path in source.entries if _is_changelog(path) and not source.is_submodule(path)}
-    units = {path: Unit(CHECK, CHECK, path, path, source.obstacle(path) or "", ignored=entries) for path in sorted(paths - _links(source, paths))}
+    paths = own_files(source, lambda path: NAMED.fullmatch(path.rpartition("/")[2]))
+    units = {path: Unit(CHECK, CHECK, path, path, source.obstacle(path) or "", ignored=entries) for path in paths}
     findings, unlisted = [], {NO_SECTION: [], NO_RELEASE: []}
     for path, body in source.read(path for path, unit in units.items() if unit.checked).items():
         fixes, reason = unreleased_fixes(body.decode("utf-8", "replace"), path.lower().endswith(MARKDOWN), bool(source.remote_tags))
@@ -200,21 +198,6 @@ def _without_comments(lines, code):
             parts.append(line[position : begin if inside else after])
             position = after
         yield "".join(parts)
-
-
-def _is_changelog(path):
-    *folders, name = path.split("/")
-    return bool(NAMED.fullmatch(name)) and NOT_YOURS.isdisjoint(folders)
-
-
-def _links(source, paths):
-    links, found = [path for path in paths if source.entries[path][0] == SYMLINK], set()
-    for link, body in zip(links, source.contents([source.entries[link][1] for link in links]) if links else ()):
-        target = posixpath.normpath(posixpath.join(posixpath.dirname(link), body.decode("utf-8", "surrogateescape")))
-        # Never leave out a link to another link: two that name each other would both be gone, and nobody would have read anything.
-        if target in paths and target not in links or any(path.startswith(f"{target}/") for path in source.entries):
-            found.add(link)
-    return found
 
 
 def _finding(path, number, words, entries):

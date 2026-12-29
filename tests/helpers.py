@@ -41,10 +41,15 @@ LOG4SHELL = "CVE-2021-44228"
 CURL = """\
 #!/bin/sh
 for last; do :; done
-case "$last" in *known_exploited*) ;; *) exec "{real}" "$@" ;; esac
+case "$last" in
+  *known_exploited*) list=list ;;
+  https://nodejs.org/dist/index.json) list=node-versions ;;
+  */nodejs/Release/HEAD/schedule.json) list=node-schedule ;;
+  *) exec "{real}" "$@" ;;
+esac
 echo "$*" >> "{folder}/asked"
-[ -e "{folder}/list" ] || exit 6
-cat "{folder}/list"
+[ -e "{folder}/$list" ] || exit 6
+cat "{folder}/$list"
 printf '200 ' >&2
 """
 

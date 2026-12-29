@@ -182,6 +182,17 @@ ai:.mcp.json:unpinned-package:1f3a5c7e9b0d2468   # we want the newest version he
 
 The last part stands for what was found: the command with its arguments, the permission, the address, or the lines with hidden text. When that changes, the line no longer hides it, and you get a new problem to look at. The variables that a server gets in `env` are not part of it.
 
+For a [version outside a lockfile](coverage.md#versions-outside-lockfiles), copy the line from the report as well:
+
+```text
+old-runtime:24.2.0                          # only for tests, never on a server
+frozen-packages:20260101                    # this image has to stay the same for a year
+trusted-certificate:docker/company-ca.crt   # the proxy of our office
+no-updates                                  # a script of ours raises them every Monday
+```
+
+A line for Node.js ends with the security release that is missing, or with the series that has ended, so it does not hide the next one. A line counts for every file with that problem.
+
 For a fix that is in no release yet, copy the line from the report, when there is a reason to wait:
 
 ```text

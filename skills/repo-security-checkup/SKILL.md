@@ -1,6 +1,6 @@
 ---
 name: repo-security-checkup
-description: Run a checkup of a repository the user maintains, explain changes since the last run, or recall a saved summary. Covers dependencies, install scripts, GitHub Actions and settings, AI tools, keys in Git history, possible contact exports, published packages, and fixes still awaiting release. Excludes vulnerabilities in the project's own code.
+description: Run a checkup of a repository the user maintains, explain changes since the last run, or recall a saved summary. Covers dependencies, install scripts, pinned versions, GitHub Actions and settings, AI tools, keys in Git history, possible contact exports, published packages, and fixes still awaiting release. Excludes vulnerabilities in the project's own code.
 argument-hint: "[--last] [folder]"
 allowed-tools:
   - Bash(python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/checkup.py")
@@ -79,6 +79,7 @@ Read the relevant guide in this skill's `references` folder before giving advice
 
 - For published packages, publishers, or versions, read [publishing.md](references/publishing.md).
 - For npm install scripts, read [install-scripts.md](references/install-scripts.md).
+- For `old-runtime`, `ended-runtime`, `frozen-packages`, `no-updates` and `trusted-certificate`, read [pinned-versions.md](references/pinned-versions.md).
 - For files that configure AI tools, read [ai-files.md](references/ai-files.md).
 - For GitHub settings, read [github.md](references/github.md).
 
@@ -101,6 +102,7 @@ Never install or run a package to inspect it. Never publish a version, open webh
 - **A tool is not installed**: offer to install it and wait for the answer. On macOS or Linux with Homebrew: `brew install osv-scanner zizmor gitleaks gh`. Otherwise: <https://google.github.io/osv-scanner/installation/>, <https://docs.zizmor.sh/installation/>, <https://github.com/gitleaks/gitleaks#installing> and <https://github.com/cli/cli#installation>. curl comes with macOS and most Linux systems.
 - **Rules that ask GitHub did not run**: without a sign-in, the user can use `gh auth login`. With one, look for an action that the sign-in cannot see, such as a private or deleted one.
 - **Settings on GitHub**: when gh is not signed in, the user can use `gh auth login`. When GitHub does not show them to this sign-in, say that someone with admin rights on the repository has to run the checkup. If the user has those rights, a fine-grained token can be the reason, also one in `GH_TOKEN` or `GITHUB_TOKEN`: say so. For `security-policy`, missing admin rights are not the reason. For `unpublished-advisory` and `unanswered-report`, a fine-grained token is always listed like this, because it does not say what it may see. Never suggest a sign-in or a token with more rights just to get to `Clear`.
+- **The lists of Node.js**: look at whether a proxy or firewall blocks `nodejs.org` or `raw.githubusercontent.com`, and run the checkup again later. If the lists do not name the series, look whether the version in the file is right.
 - **CISA's list**: the problems that were found in dependencies are all in the report, only the marks are missing or from an earlier checkup. When it could not be downloaded, look at whether a proxy or firewall blocks `raw.githubusercontent.com`, and run the checkup again later.
 - **File gone**: look for where the file went. It may have been renamed to something the plugin does not recognise, or have become a submodule. For a setting on GitHub, look at the address of the remote instead: the repository was renamed or moved, or the remote now names another one. Only if the user confirms that it was removed on purpose, explain how to start over: move the folder `repo-security-checkup` out of the one that `git rev-parse --path-format=absolute --git-common-dir` prints. Say that this counts for every worktree of the clone, that it also forgets the earlier dates and everything that was not rechecked, that every package with an install script then counts as already there, and that everyone who has published a package by then counts as known, with every version as it is by then. Wait for the answer.
 - **Files for AI coding tools**: say which part could not be read. For a file that is broken, offer to fix it. For a form that the plugin does not know, look at that part yourself and say so as your own reading. The file stays not checked.
