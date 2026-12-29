@@ -10,11 +10,11 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from repo_checkup import ai_files, changelogs, contacts, dependencies, exploited, history, install_scripts, published, report, settings, store, tools, workflows  # noqa: E402
+from repo_checkup import ai_files, changelogs, contacts, dependencies, exploited, history, install_scripts, published, report, runtimes, settings, store, tools, workflows  # noqa: E402
 from repo_checkup.model import SetupError, compare, place_of  # noqa: E402
 from repo_checkup.source import Source, locate  # noqa: E402
 
-REPORTED = (dependencies, exploited, install_scripts, workflows, ai_files, contacts, history, published, changelogs, settings)
+REPORTED = (dependencies, exploited, install_scripts, runtimes, workflows, ai_files, contacts, history, published, changelogs, settings)
 CHECKS = tuple(check for check in REPORTED if check is not exploited)
 
 

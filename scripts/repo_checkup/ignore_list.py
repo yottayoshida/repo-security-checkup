@@ -11,6 +11,7 @@ START = {
     "ai-files": re.compile("ai:"),
     "changelogs": re.compile("unreleased-fix:"),
     "contacts": re.compile("contacts:"),
+    "runtimes": re.compile("(old-runtime|ended-runtime|frozen-packages|trusted-certificate):|no-updates$"),
     "install-scripts": re.compile("(install-script|not-an-archive|bundled-packages|script-in-lockfile):"),
 }
 

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import unicodedata
+from bisect import bisect_left
 from collections import Counter
 from math import inf
 from pathlib import Path
@@ -23,6 +25,7 @@ FETCH = "git fetch origin '+refs/heads/*:refs/remotes/origin/*' --tags"
 OUT_OF_DATE = f"the remote has other commits; run `{FETCH}` and check again"
 SHALLOW = "this clone is shallow, so older commits are missing; run `git fetch --unshallow origin` and check again"
 PARTIAL = "this clone leaves out file contents (a partial clone); check a full clone instead"
+NOT_YOURS = {"node_modules", "vendor", "third_party"}
 NO_ANSWER = "the remote did not answer, so its tags and newer commits were not looked at"
 
 
@@ -218,6 +221,27 @@ class Source:
             # Never overwrite: one file would then hide the content of another.
             with open(target, "xb") as file:
                 file.write(data)
+
+
+def own_files(source, wanted):
+    paths = {path for path in source.entries if wanted(path) and NOT_YOURS.isdisjoint(path.split("/")) and not source.is_submodule(path)}
+    return sorted(paths - _links_to_others(source, paths))
+
+
+def _links_to_others(source, paths):
+    links, found = {path for path in paths if source.entries[path][0] == SYMLINK}, set()
+    names = sorted(source.entries) if links else []
+    for link, body in zip(links, source.contents([source.entries[link][1] for link in links]) if links else ()):
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(link), body.decode("utf-8", "surrogateescape")))
+        # Never leave out a link to another link: two that name each other would both be gone, and nobody would have read anything.
+        if target in paths and target not in links or is_folder(names, target):
+            found.add(link)
+    return found
+
+
+def is_folder(names, path):
+    place = bisect_left(names, f"{path}/")
+    return place < len(names) and names[place].startswith(f"{path}/")
 
 
 def _lines(names):

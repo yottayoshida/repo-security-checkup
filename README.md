@@ -60,6 +60,7 @@ To see the last result again, use `/repo-security-checkup --last`. The [saved su
 |---|---|---|
 | Dependencies | Versions in your lockfiles with a known vulnerability, marked if [used in attacks](docs/coverage.md#used-in-attacks) | [osv-scanner](https://google.github.io/osv-scanner/) and CISA's list |
 | Install scripts | npm packages that, going by the lockfile, can now run a script when installed and could not before | the plugin itself |
+| Versions outside lockfiles | Versions of Node.js, dated Debian and Ubuntu packages and container images that are pinned and miss security updates, and certificates that an image trusts | the plugin itself and the lists of [Node.js](https://nodejs.org) |
 | GitHub Actions | Mistakes in workflows that could let others run code or read your secrets | [zizmor](https://docs.zizmor.sh) |
 | Files for AI coding tools | Hooks and MCP servers that run a download or an unpinned package, permission to run any command, hidden text | the plugin itself |
 | Git history | Keys and tokens on every branch and tag, also those removed later | [gitleaks](https://github.com/gitleaks/gitleaks) |
