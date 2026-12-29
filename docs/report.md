@@ -1,5 +1,15 @@
 # Reading the report
 
+## Read the last summary
+
+Run `/repo-security-checkup --last` in Claude Code. You can add a folder after `--last`. From the plugin checkout, run `python3 -I scripts/checkup.py --last --repo <path>`.
+
+The summary gives the saved time, repository, branch, commit, and result. It shows the change counts and groups the gaps by check. A **Clear** result applies only to that earlier checkup. The remote, tools, and data sources may have changed since then.
+
+Reading the summary leaves the comparison and reminder date alone. Worktrees of one clone share the last successful save. If a checkup is still running, you see the previous save. If the clone has no summary yet, run a fresh checkup once. Older results still work as the basis for comparison.
+
+Use the normal command for a fresh report with individual findings. A new checkup updates the comparison. It cannot recreate an earlier report.
+
 ## The result
 
 | Result | Meaning |
@@ -57,6 +67,20 @@ The reminder is shown in the terminal. Other apps may not show it.
 ## When you removed a file on purpose
 
 The plugin cannot tell a removed file from one that was renamed to something it does not recognise, so the problems of both stay under **File gone**. To close them, start over: move [the folder with the last result](data.md#what-is-saved) away. The next checkup is then a first one, in every worktree of the clone. It forgets the earlier dates and everything that was not rechecked, so look at **Not rechecked** before you do it. It also takes every package that can run an [install script](coverage.md#install-scripts) by then as already there, everyone who has published one of [your packages](coverage.md#published-packages) by then as known, and every version of them as it is by then. All of these include open problems.
+
+## When a table may hold contact data
+
+Each `contacts:` entry has a path hash and a Git object ID, separated by a colon. Use the last part to find the file.
+
+1. In a separate terminal, run the `git ls-tree -r --full-tree` command from the finding anywhere in your clone. The output includes file names. Keep it out of the conversation.
+2. Look for the object ID after the last colon. Identical copies share an ID. Review each copy privately.
+3. If the file holds real personal data that should stay private, limit access and follow your team's process. Removing a file leaves earlier commits intact.
+
+For a table that belongs in the repository, copy its full `contacts:` entry to [the ignore list](#living-with-a-problem). Use a reason that reveals no personal data. The entry applies only to that path and content. A change to either requires another review.
+
+An unchanged file that moves can stay open. A new version with contact data gets a new finding. **No longer found** for the old version describes only the checked snapshot.
+
+If an older version of the plugin cannot read a result with a contact export, use the newer plugin again. Keep the saved result in place so the next checkup can compare it.
 
 ## When a key was found
 
