@@ -224,7 +224,8 @@ def _dockerfile(text):
             folders[stage] = _inside(folders[stage], moves.group(1))
         if copied and "--from=" not in copied.group(1).lower():
             *froms, to = _words(copied.group(2)) or [""]
-            pins.copies += [(number, word, _inside(folders[stage], to)) for word in dict.fromkeys(froms)]
+            to = _inside(folders[stage], to)
+            pins.copies += [(number, word, to) for word in dict.fromkeys(froms)]
     named = {f"/{place}" for file in pins.extra for place in _with_folders(file.lstrip("/"))}
     pins.unread_certificates = sum("$" in file for file in pins.extra) + len({
         number for number, word, to in pins.copies if "$" in word and (_is_trusted(to) or to in named) or "$" in to and CERTIFICATE_NAME.search(word)

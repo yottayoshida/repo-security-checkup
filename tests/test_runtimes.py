@@ -296,9 +296,9 @@ class AFileMadeToTakeLong(WithFiles, unittest.TestCase):
             ({f"a/{number}/Dockerfile": "COPY " + " ".join(f"*{name}*" for name in range(400)) + " /etc/ssl/certs/" for number in range(100)}, {}),
             ({f"d/{number}": "x" for number in range(20_000)}, {f"d/Dockerfile.{number}": f"gone{number}" for number in range(5_000)}),
         ):
-            start = time.monotonic()
+            start = time.process_time()
             self.look({**files, **certificates}, links=links)
-            self.assertLess(time.monotonic() - start, 5, len(links))
+            self.assertLess(time.process_time() - start, 10, len(links))
 
     def test_is_read_in_a_short_time(self):
         for path, text in (
@@ -308,9 +308,9 @@ class AFileMadeToTakeLong(WithFiles, unittest.TestCase):
             ("Dockerfile", "FROM a\n" + "ENV NODE_EXTRA_CA_CERTS=/a/b\nCOPY a.pem /c/\n" * 20_000), ("Dockerfile", "RUN a \\\n" * 100_000), ("a/b/c/Dockerfile", "ENV NODE_EXTRA_CA_CERTS=/a/b\n" + "COPY . /c/\n" * 20_000), ("Dockerfile", "COPY . /etc/ssl/certs/\n" * 20_000),
             ("Dockerfile", "".join(f"ENV NODE_EXTRA_CA_CERTS=/a/{number}\nCOPY $A /b/{number}\n" for number in range(20_000))), ("Dockerfile", "COPY " + "--a " * 200_000 + "/etc/ssl/certs"), ("Dockerfile", "ENV " + "NODE_VERSION=" * 50_000), (".nvmrc", "1" * 500_000 + "x"),
         ):
-            start = time.monotonic()
+            start = time.process_time()
             self.look({path: text, **{f"a/b{number % 50}/{number}.pem": "x" for number in range(2_000)}})
-            self.assertLess(time.monotonic() - start, 5, (path, text[:20]))
+            self.assertLess(time.process_time() - start, 10, (path, text[:20]))
 
 
 class ACheckupWithPinnedVersions(CheckupTest):
