@@ -8,9 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `no-review`: when two or more people can push, it is a problem that a change can get into the default branch without an approval.
 - `replaceable-releases`: in a public repository with releases, it is a problem that immutable releases are off.
+- `unreleased-fix`: a fix that a changelog lists under Security, but in no released version yet, is a problem.
+- `unpublished-advisory`: in a public repository, a security advisory that is still a draft is a problem when the version with the fix has a tag, or when nobody changed it for 30 days.
+- `unanswered-report`: in a public repository, a vulnerability that somebody reported privately is a problem until somebody accepts or closes the report.
 
 ### Changed
 
+- If you go back to 0.2.0 after a checkup that found an `unreleased-fix`, it stops with an error and changes nothing.
 - Guesses of `generic-api-key` start with the file that has the most lines with one, and the report says for each file how many lines that is. Files whose names are hidden come after them.
 
 ### Fixed
