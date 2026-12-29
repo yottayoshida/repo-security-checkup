@@ -100,8 +100,7 @@ def run(source, folder, earlier=()):
     unread = tuple(f"ai:{ignore_list.quoted(path)}:" for path, unit in units.items() if not unit.checked)
     idle = [entry for entry in entries - {key for finding in findings for key in finding.ignore_keys} if not entry.startswith(unread)]
     if units:
-        idle_note = f"{len(idle)} line(s) of `{ignore_list.IGNORE_LIST}` for these files hide nothing now" if idle else ""
-        next(iter(units.values())).note = ". ".join(filter(None, [note, idle_note]))
+        next(iter(units.values())).note = ". ".join(filter(None, [note, ignore_list.hides_nothing(len(idle), "these files")]))
     return list(units.values()), findings
 
 

@@ -37,7 +37,7 @@ class Traces:
     def _has(self, registry, name, one):
         until = datetime.fromisoformat(f"{one.at[:19]}+00:00").timestamp() + SECONDS
         numbers = {one.version, one.version.partition("+")[0]}
-        if any(date <= until and _is_for(_plain(registry, head), name) for number in numbers for head, date in self._tagged(number)):
+        if any(date <= until and is_for(_plain(registry, head), name) for number in numbers for head, date in self._tagged(number)):
             return True
         return any(self._committed(registry).get((said, number), inf) <= until for said in (name, None) for number in numbers)
 
@@ -46,8 +46,8 @@ class Traces:
             dates, tags = self._source.dates_of(set(self._source.remote_tags.values())), defaultdict(list)
             for tag, commit in self._source.remote_tags.items():
                 if commit in dates:
-                    for start in (found.start() for found in re.finditer(r"(?<!\d)\d", tag)):
-                        tags[tag[start:]].append((tag[:start], dates[commit]))
+                    for head, tagged in split_tag(tag):
+                        tags[tagged].append((head, dates[commit]))
             self._tags = tags
         return self._tags.get(number, ())
 
@@ -74,7 +74,11 @@ class Traces:
         return found
 
 
-def _is_for(head, name):
+def split_tag(tag):
+    return [(tag[:found.start()], tag[found.start():]) for found in re.finditer(r"(?<!\d)\d", tag)]
+
+
+def is_for(head, name):
     said = BETWEEN_NAME_AND_NUMBER.sub("", head, count=1)
     return said in ("", name) or not said.startswith("@") and said.rpartition("/")[2] == name.rpartition("/")[2]
 
