@@ -5,8 +5,8 @@ import sys
 import unittest
 
 from fake_github import (
-    ACTIONS, ALERT_LIST, ALERTS, ALL, BRANCH, GOOD, HOOK, HOOKS, IMMUTABLE, KEYS, NO_ALERTS, NOT_ADMIN, NOT_FOUND, OFF, PEOPLE, POLICY, PROTECTION, READER, RELEASES, REPOSITORY,
-    RULE, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW, WRITER, GitHubTest, SettingsTest, policy, private, protected, rule,
+    ACTIONS, ALERT_LIST, ALERTS, ALL, BRANCH, DRAFTS, GOOD, HOOK, HOOKS, IMMUTABLE, KEYS, NO_ALERTS, NOT_ADMIN, NOT_FOUND, OFF, PEOPLE, POLICY, PROTECTION, READER, RELEASES, REPORTS,
+    REPOSITORY, RULE, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW, WRITER, GitHubTest, SettingsTest, policy, private, protected, rule,
 )
 from helpers import CHECKUP, SAFE_WORKFLOW, random_text
 
@@ -156,7 +156,8 @@ class SomebodyWhoIsNotAnAdmin(SettingsTest):
     def test_still_gets_every_setting_that_github_shows(self):
         seen = self.look(NOT_ADMIN)
         self.assertEqual((seen.problems, seen.unread), ({}, {
-            "actions-disabled", "workflow-token", "workflow-approval", "fork-approval", "self-hosted-runners", "secret-scanning", "push-protection", "deploy-keys", "webhooks", "replaceable-releases"}))
+            "actions-disabled", "workflow-token", "workflow-approval", "fork-approval", "self-hosted-runners", "secret-scanning", "push-protection", "deploy-keys", "webhooks", "replaceable-releases",
+            "unpublished-advisory", "unanswered-report"}))
 
     def test_has_the_same_problems_as_an_admin(self):
         off = {RULE: rule(None), BRANCH: protected(False), ALERT_LIST: NO_ALERTS}
@@ -368,6 +369,10 @@ class AList(SettingsTest):
             seen = self.look({**GOOD, path: (200, [item])})
             self.assertEqual((len(seen.unread), seen.problems), (1, {}), item)
 
+    def test_is_not_checked_when_a_key_has_the_number_of_something_else(self):
+        for number in ("8", "GHSA-2222-2222-2222", None):
+            self.assertIn("deploy-keys", self.look({KEYS: (200, [{**READER, "id": number}])}).unread, number)
+
     def test_leaves_out_what_is_switched_off(self):
         off = {**HOOK, "active": False, "config": {"url": "http://example.com", "insecure_ssl": "1"}}
         seen = self.look({KEYS: (200, [{**WRITER, "enabled": False}]), HOOKS: (200, [off])})
@@ -430,7 +435,7 @@ class ACheckupOnGitHub(GitHubTest):
     def test_is_clear_when_every_setting_is_fine(self):
         report = self.checkup()
         self.assertEqual(report.verdict, "Clear", report.text)
-        self.assertIn("GitHub settings (gh 9.9.9): 14 of 15 settings checked", report.section("Checked"))
+        self.assertIn("GitHub settings (gh 9.9.9): 16 of 17 settings checked", report.section("Checked"))
         self.assertIn("Not available: `actions-disabled` (the default branch has no workflow files)", report.section("Checked"))
         self.assertIn("covers only runners that are registered with this repository itself right now", report.section("Checked"))
 
@@ -443,14 +448,15 @@ class ACheckupOnGitHub(GitHubTest):
             "-f owner=Owner -f name=project graphql",
         ])
         for line in set(self.asked()) - set(policies):
-            self.assertRegex(line, r"^api --hostname github\.com --include --method GET (--jq \{.*\} )?repos/Owner/project\b")
+            self.assertRegex(line, r"^api --hostname github\.com --include --method GET (--jq [\[{].*[\]}] )?repos/Owner/project\b")
         self.assertEqual(set((self.github / "telemetry").read_text("utf-8").split()), {"telemetry:false"})
 
-    def test_never_takes_a_name_or_an_alert_out_of_a_list_of_which_only_the_number_matters(self):
+    def test_never_takes_more_out_of_a_list_than_it_needs(self):
         self.checkup({**GOOD, ALERTS: NOT_FOUND, ALERT_LIST: (200, {"alerts": 1})})
         asked = {line.split("project/")[1]: line for line in self.asked() if "--jq" in line}
-        self.assertEqual({path: re.search(r"--jq (\{.*\})", line).group(1) for path, line in asked.items()}, {
+        self.assertEqual({path: re.search(r"--jq (.*) repos/", line).group(1) for path, line in asked.items()}, {
             ALERT_LIST: "{alerts: length}", PEOPLE: '{people: [.[] | select(.type == "User")] | length}', RELEASES: "{releases: [.[] | select(.draft | not)] | length}",
+            DRAFTS: "[.[] | {id: .ghsa_id, changed: .updated_at, fixed_in: [.vulnerabilities[]? | {name: .package.name, versions: .patched_versions}]}]", REPORTS: "[.[] | {id: .ghsa_id}]",
         })
 
     def test_never_shows_or_saves_what_a_key_or_an_address_holds(self):
@@ -465,8 +471,8 @@ class ACheckupOnGitHub(GitHubTest):
         report = self.checkup({**dict.fromkeys(GOOD, (500, "")), "": GOOD[""], KEYS: (200, keys)})
         self.assertEqual(len(set(re.findall(r"`deploy-keys:\d+`", report.section("New")))), 30)
         rows = report.section("Not checked").strip().splitlines()
-        self.assertEqual((len(rows), len(re.findall(r"`[a-z-]+`", rows[0]))), (1, 11), rows)
-        self.assertIn("11 not checked", report.text)
+        self.assertEqual((len(rows), len(re.findall(r"`[a-z-]+`", rows[0]))), (1, 13), rows)
+        self.assertIn("13 not checked", report.text)
 
     def test_asks_about_the_repository_by_the_name_that_it_has_now(self):
         renamed = {**REPOSITORY, "full_name": "Owner/renamed"}
@@ -478,8 +484,8 @@ class ACheckupOnGitHub(GitHubTest):
     def test_says_which_settings_the_repository_does_not_have(self):
         report = self.checkup({"": private(), PROTECTION: UPGRADE, RULES: UPGRADE})
         self.assertEqual(report.verdict, "Clear", report.text)
-        self.assertIn("5 of 15 settings checked", report.section("Checked"))
-        self.assertIn("Not available: `fork-approval`, `self-hosted-runners`, `private-reporting`, `security-policy`, `replaceable-releases` (they only matter in a public repository", report.section("Checked"))
+        self.assertIn("5 of 17 settings checked", report.section("Checked"))
+        self.assertIn("Not available: `fork-approval`, `self-hosted-runners`, `private-reporting`, `security-policy`, `replaceable-releases`, `unpublished-advisory`, `unanswered-report` (they only matter in a public repository", report.section("Checked"))
         self.assertIn("Not available: `force-push`, `no-review`, `secret-scanning`, `push-protection` (a private repository on this plan", report.section("Checked"))
 
 
@@ -503,7 +509,7 @@ class ActionsOnTheDefaultBranch(GitHubTest):
         self.publish({path: SAFE_WORKFLOW})
         report = self.checkup()
         self.assertIn("`actions-disabled`", report.section("No longer found"))
-        self.assertIn("15 of 15 settings checked", report.section("Checked"))
+        self.assertIn("17 of 17 settings checked", report.section("Checked"))
         self.assertIn("whether a job ran or passed", report.section("Checked"))
 
     def test_can_be_off_on_purpose(self):

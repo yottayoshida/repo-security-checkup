@@ -22,6 +22,8 @@ KEYS, HOOKS, POLICY = "keys?per_page=100", "hooks?per_page=100", "graphql"
 BRANCH, RULE = "branches/main", "graphql-rule"
 ALERT_LIST, PEOPLE = "dependabot/alerts?per_page=1", "collaborators?permission=push&per_page=100"
 RELEASES, IMMUTABLE = "releases?per_page=30", "immutable-releases"
+DRAFTS, REPORTS = "security-advisories?state=draft&per_page=100", "security-advisories?state=triage&per_page=100"
+RIGHTS = "X-Oauth-Scopes: gist, read:org, repo, workflow\r\n"
 SCANNING = {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}
 REPOSITORY = {
     "id": 42, "full_name": "Owner/project", "default_branch": "main", "visibility": "public", "archived": False,
@@ -65,6 +67,8 @@ GOOD = {
     PEOPLE: (200, {"people": 1}),
     RELEASES: (200, {"releases": 1}),
     IMMUTABLE: (200, {"enabled": True, "enforced_by_owner": False}),
+    DRAFTS: (200, [], RIGHTS),
+    REPORTS: (200, [], RIGHTS),
 }
 OFF = {
     "": (200, {**REPOSITORY, "security_and_analysis": {name: {"status": "disabled"} for name in SCANNING}}),
@@ -125,9 +129,10 @@ class SettingsTest(unittest.TestCase):
         answer = self.answers.get(path, NOT_FOUND) if name == "Owner/project" else NOT_FOUND
         return tools.Result(int(answer[0] // 100 != 2), response(*answer), "")
 
-    def look(self, answers=(), ignore="", host="github.com", github="Owner/project", gh=None, installed=True, files=((".github/workflows/ci.yml", "100644"),)):
+    def look(self, answers=(), ignore="", host="github.com", github="Owner/project", gh=None, installed=True, tags=(), files=((".github/workflows/ci.yml", "100644"),)):
         self.answers.update(answers)
-        source = SimpleNamespace(host=host, github=github, repository="Owner/project", lines=lambda path: (ignore.splitlines(), ""))
+        source = SimpleNamespace(host=host, github=github, repository="Owner/project", lines=lambda path: (ignore.splitlines(), ""),
+                                 remote_tags=dict.fromkeys(tags or (), "0" * 40), remote_tips=None if tags is None else [])
         source.entries = {path: (mode, "blob") for path, mode in files}
         with mock.patch.object(tools, "run", gh or self.gh), mock.patch.object(tools, "find", lambda tool: installed):
             units, findings = settings.run(source, None)

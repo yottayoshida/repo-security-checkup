@@ -149,7 +149,7 @@ dependabot-alerts   # Renovate does this here
 deploy-keys:123456  # the robot that publishes the website
 ```
 
-Deploy keys, webhooks and self-hosted runners need their number, so that one that is added later is not hidden with them. The number hides that key, webhook or runner whatever becomes of it, so look at it again when you change it. `force-push:bypass` accepts only that you can skip the rule yourself: if the rule itself disappears, that is a new problem. Under **Checked** you see how many lines were not used, and which ones hide nothing any more. The list hides problems only: a setting that could not be read is still listed as not checked. In a public repository everyone can read this file, and so which settings are off.
+Deploy keys, webhooks and self-hosted runners need their number, so that one that is added later is not hidden with them. The number hides that key, webhook or runner whatever becomes of it, so look at it again when you change it. `force-push:bypass` accepts only that you can skip the rule yourself: if the rule itself disappears, that is a new problem. Under **Checked** you see how many lines were not used, and which ones hide nothing any more. The list hides problems only: a setting that could not be read is still listed as not checked. In a public repository everyone can read this file, and so which settings are off. For that reason `unpublished-advisory` and `unanswered-report` cannot be put there.
 
 For a published package, copy the line from the report into the same file:
 
@@ -181,6 +181,14 @@ ai:.mcp.json:unpinned-package:1f3a5c7e9b0d2468   # we want the newest version he
 ```
 
 The last part stands for what was found: the command with its arguments, the permission, the address, or the lines with hidden text. When that changes, the line no longer hides it, and you get a new problem to look at. The variables that a server gets in `env` are not part of it.
+
+For a fix that is in no release yet, copy the line from the report, when there is a reason to wait:
+
+```text
+unreleased-fix:4c2d9a7b1e5f8036   # goes out with 2.0 next week
+```
+
+The last part stands for the name of the changelog and the words of the entry, so another fix is a new problem, and so is the same one when you change its words. Remove the line after the release: it would also hide a later entry with the same words.
 
 ## Limits of the comparison
 

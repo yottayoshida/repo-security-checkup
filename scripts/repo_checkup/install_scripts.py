@@ -86,8 +86,7 @@ def run(source, folder, earlier=()):
         findings.append(replace(old, suppressed=True, ignored=True, file_gone=True))
     if units:
         idle = entries - {finding.place for finding in findings} if all(unit.checked for unit in units.values()) else ()
-        idle_note = f"{len(idle)} line(s) of `{ignore_list.IGNORE_LIST}` for these packages hide nothing now" if idle else ""
-        next(iter(units.values())).note = ". ".join(filter(None, [note, idle_note]))
+        next(iter(units.values())).note = ". ".join(filter(None, [note, ignore_list.hides_nothing(len(idle), "these packages")]))
     return list(units.values()), findings
 
 

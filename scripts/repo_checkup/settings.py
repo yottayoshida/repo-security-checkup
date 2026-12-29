@@ -6,9 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from urllib.parse import quote
 
-from . import ignore_list, tools
+from . import advisories, ignore_list, tools
 from .model import UNNAMED, Finding, Unit, plain, read_json
-from .source import FILE_MODES, github_name
+from .source import FILE_MODES, NO_ANSWER as NO_TAGS, github_name
 
 CHECK = "settings"
 TITLE = "GitHub settings"
@@ -31,14 +31,19 @@ SETTINGS = {
     "deploy-keys": ("medium", "settings/keys"),
     "webhooks": ("medium", "settings/hooks"),
     "replaceable-releases": ("low", "settings"),
+    advisories.DRAFT: ("medium", "security/advisories"),
+    advisories.REPORT: ("medium", "security/advisories"),
 }
-ONLY_IF_PUBLIC = ("fork-approval", "self-hosted-runners", "private-reporting", "security-policy", "replaceable-releases")
+ONLY_IF_PUBLIC = ("fork-approval", "self-hosted-runners", "private-reporting", "security-policy", "replaceable-releases", *advisories.NAMES)
 # Never accept these by name alone: one that is added later would then be hidden too.
 NUMBERED = ("self-hosted-runners", "deploy-keys", "webhooks")
 # Never use one name for both: who accepts that they can skip a rule themselves did not accept that there is none.
 SKIPPED = "bypass"
-ENTRY = re.compile("|".join([*(f"{name}:[0-9]+" if name in NUMBERED else name for name in SETTINGS), f"force-push:{SKIPPED}"]))
-WANTED = "a name as the report gives it with a problem, such as `dependabot-alerts`, or `deploy-keys:123` with the number"
+# Never accept these at all: everybody can read the list, and a line for one would tell them that there is a hole.
+NEVER_ACCEPTED = advisories.NAMES
+ENTRY = re.compile("|".join([*(f"{name}:[0-9]+" if name in NUMBERED else name for name in SETTINGS if name not in NEVER_ACCEPTED), f"force-push:{SKIPPED}"]))
+WANTED = "a name as the report gives it with a problem, such as `dependabot-alerts`, or `deploy-keys:123` with the number, but never one of an advisory"
+HAS_ITS_OWN_PAGE = ("webhooks", *NEVER_ACCEPTED)
 WORKFLOW = "actions/permissions/workflow"
 WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 ALERT_LIST, PEOPLE, RELEASES = "dependabot/alerts?per_page=1", "collaborators?permission=push&per_page=100", "releases?per_page=30"
@@ -47,6 +52,7 @@ ONLY = {
     ALERT_LIST: "{alerts: length}",
     PEOPLE: '{people: [.[] | select(.type == "User")] | length}',
     RELEASES: "{releases: [.[] | select(.draft | not)] | length}",
+    **advisories.ONLY,
 }
 QUESTIONS = POLICY, RULE = "isSecurityPolicyEnabled", "defaultBranchRef{refUpdateRule{allowsForcePushes requiredApprovingReviewCount requiresCodeOwnerReviews}}"
 
@@ -71,7 +77,7 @@ COUNTED, LEFT_OUT = "settings", "Not available"
 WHY_NOT_RECHECKED = "A setting can also be listed here because the repository no longer has it, for example since it was made private."
 WHY_FILE_GONE = "A setting is listed here when the remote now has another address, so nobody looked at the earlier one again."
 
-Answer = namedtuple("Answer", "status body more code")
+Answer = namedtuple("Answer", "status body more code rights")
 Result = namedtuple("Result", "problems unread not_here seen", defaults=((), "", "", ()))
 FINE = Result()
 Protection = namedtuple("Protection", "allows_force for_you approvals unread", defaults=(None, None, None, ""))
@@ -86,7 +92,7 @@ def run(source, folder, earlier=()):
     first = next(iter(units.values()))
     has_workflows = any(WORKFLOW_FILE.fullmatch(path) and mode in FILE_MODES for path, (mode, _) in source.entries.items())
     answer, unread = _repository(source)
-    results = dict.fromkeys(SETTINGS, Result(unread=unread)) if unread else _results(answer, has_workflows)
+    results = dict.fromkeys(SETTINGS, Result(unread=unread)) if unread else _results(answer, source, has_workflows)
     if not has_workflows:
         results["actions-disabled"] = Result(not_here=NO_WORKFLOWS)
     findings = []
@@ -127,12 +133,17 @@ def _repository(source):
     return (answer, "") if known and github_name(_get(body, "full_name")) else (None, _why(answer))
 
 
-def _results(answer, has_workflows):
+def _results(answer, source, has_workflows):
     repository = answer.body
     if repository.get("archived") is True:
         return dict.fromkeys(SETTINGS, Result(unread=ARCHIVED))
     visibility = repository.get("visibility")
-    judges = {name: judge for name, judge in JUDGES.items() if visibility == "public" or name not in ONLY_IF_PUBLIC}
+    unpublished = partial(_unpublished, sees_all=_get(repository, "permissions", "admin") is True)
+    judges = {
+        **JUDGES, advisories.DRAFT: (advisories.DRAFTS, partial(unpublished, judge=advisories.draft(source), unknown=NO_TAGS if source.remote_tips is None else "")),
+        advisories.REPORT: (advisories.REPORTS, partial(unpublished, judge=advisories.report)),
+    }
+    judges = {name: judge for name, judge in judges.items() if visibility == "public" or name not in ONLY_IF_PUBLIC}
     if not has_workflows:
         del judges["actions-disabled"]
     branch = quote(repository["default_branch"], safe="")
@@ -175,7 +186,8 @@ def _ask(name, path=""):
     except ValueError:
         data = None
     more = re.search(rb'^link:.*rel="next"', head, re.I | re.M)
-    return Answer(int(status.group(1)) if status else 0, data, bool(more), done.code)
+    rights = re.search(rb"^x-oauth-scopes:(.*)$", head, re.I | re.M) or (b"", b"")
+    return Answer(int(status.group(1)) if status else 0, data, bool(more), done.code, set(re.findall(r"[\w:]+", rights[1].decode("ascii", "replace"))))
 
 
 def _get(value, *keys):
@@ -346,7 +358,7 @@ def _scanning(answer, workflow, field, label):
     return _switch(answer, ("enabled",), "disabled", label, "security_and_analysis", field, "status")
 
 
-def _each(answer, judge, field=None):
+def _each(answer, judge, field=None, is_id=lambda number: type(number) is int):
     items = _get(_shown(answer), field) if field else _shown(answer)
     if not isinstance(items, list):
         return Result(unread=_why(answer))
@@ -354,13 +366,22 @@ def _each(answer, judge, field=None):
     problems, unread, seen = [], TOO_MANY if cut else "", set()
     for item in items:
         number, label = _get(item, "id"), judge(item)
-        if not isinstance(number, int) or label is None:
+        if not is_id(number) or label is None:
             unread = unread or _why(answer)
             continue
         seen.add(str(number))
         if label:
             problems.append((str(number), label))
     return Result(problems, unread, "", seen)
+
+
+def _unpublished(answer, judge, sees_all, unknown=""):
+    result = _each(answer, judge, is_id=lambda number: isinstance(number, str) and advisories.ID.fullmatch(number))
+    if unknown and len(result.problems) < len(result.seen):
+        # Never call the others fine without the tags of the remote, and never say that they were seen: that would close an open problem.
+        result = result._replace(unread=result.unread or unknown, seen={number for number, _ in result.problems})
+    # Never take an empty list for "there are none" from anybody else: GitHub gives them one with status 200, too.
+    return result if result.unread or sees_all and advisories.RIGHTS & answer.rights else result._replace(unread=advisories.MAY_HIDE)
 
 
 def _deploy_key(item):
@@ -410,5 +431,5 @@ def _finding(unit, repository, name, number, label):
         check=CHECK, unit=unit.name, part=number, severity=severity, subject=entry, label=label, place=entry,
         # Never use the name of the repository here: it changes with a rename, and another repository can get it.
         keys=[f"{repository['id']}|{entry}"], ignore_keys=[entry], ignored=entry in unit.ignored, suppressed=entry in unit.ignored, known_anywhere=True,
-        link=f"{link}/{number}" if name == "webhooks" else link,
+        link=f"{link}/{number}" if name in HAS_ITS_OWN_PAGE else link,
     )
