@@ -2,6 +2,8 @@
 
 ## What leaves your computer
 
+A [preview](report.md#preview-current-counts) can contact the same services as a full checkup. The preview becomes part of your conversation with Claude. It omits individual findings, file names, contact fields, and raw API replies.
+
 - osv-scanner downloads whole vulnerability lists from Google's OSV storage and compares them locally. The names of the packages you depend on are not sent.
 - When there is a problem in a dependency, also one that is suppressed, was not rechecked or whose file is gone, curl downloads the whole list of known exploited vulnerabilities of CISA from `raw.githubusercontent.com`, and the plugin compares it on your computer. The request is the same for every repository. It names no package, no vulnerability and no repository, and holds no sign-in, token or cookie. Because it is only made when there is such a problem, GitHub can tell that there is at least one, and by the address and the time it could connect that with the other requests of the checkup, which name your repository.
 - When a Dockerfile, a workflow, an `action.yml` or a version file pins a version of Node.js, curl downloads the whole list of its versions from `nodejs.org` and the one with the end of each series from `raw.githubusercontent.com`, and the plugin compares them on your computer. The two requests are the same for every repository, and hold no version, sign-in, token or cookie. Because they are only made when there is such a version, both sites can tell that there is at least one.
@@ -18,6 +20,8 @@
 
 ## What is saved
 
+`--preview` takes the same lock as a full checkup and reads the last saved result if one exists. It saves no result and leaves the reminder list and dates unchanged. The tools can still update their own caches.
+
 Each successful save includes the totals for each kind of change and the number of gaps per check for [the last summary](report.md#read-the-last-summary). The summary adds no file contents or file names. Reading it uses only local Git metadata and the saved result. If you ask Claude to read it, the summary enters your conversation.
 
 The last result is saved in the folder `repo-security-checkup`, inside the one where git keeps the data of the clone, and only you can read it. Mostly that is `.git/repo-security-checkup/`. In a linked worktree, a submodule or a clone that keeps its data in another folder, `.git` is a file. There, this command prints the folder to look in:
@@ -28,7 +32,7 @@ The result holds what the report holds, the names of all npm packages that could
 
 Only one checkup of a clone runs at a time, also when they start in different worktrees, so an older result never replaces a newer one. The second one stops and says why. Clones that are apart do not wait for each other. This works with a lock on the folder with the git data. Where that folder cannot be locked, such as on some network drives, both run, and each says that this can happen. Nothing says so when the lock does not reach the other checkup. That can happen when it runs on another computer or in a container, and it always does with version 0.1.0, which does not look for the lock.
 
-Every folder in which you checked a repository is listed in `~/.local/state/repo-security-checkup/`, so that the [reminder](report.md#reminders) can find it. The list holds nothing but those folders and, where the reminder needs them, others of the same clone in which you started Claude Code. It stays when you delete a clone or a worktree, or remove the plugin. You can delete it at any time; a repository is listed again after its next checkup, or when you start Claude Code in it.
+Every folder in which you ran a full checkup is listed in `~/.local/state/repo-security-checkup/`, so that the [reminder](report.md#reminders) can find it. The list holds nothing but those folders and, where the reminder needs them, others of the same clone in which you started Claude Code. It stays when you delete a clone or a worktree, or remove the plugin. You can delete it at any time. A repository is listed again after its next full checkup, or when you start Claude Code in it.
 
 Two of the tools also keep files of their own outside the repository: osv-scanner its vulnerability lists, zizmor its answers from GitHub.
 

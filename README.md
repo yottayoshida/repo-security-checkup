@@ -50,6 +50,8 @@ Start Claude Code 2.1.275 or later in your repository, and type these in turn:
 
 The first checkup downloads up to a few hundred megabytes of vulnerability lists, and can take ten minutes. You also need Python 3.9 or later, and a remote named `origin` ([full list](docs/coverage.md#what-it-needs)).
 
+For current counts, use `/repo-security-checkup --preview`. The [preview](docs/report.md#preview-current-counts) runs the usual checks and can contact the same services. It saves no result and leaves reminders unchanged.
+
 To see the last result again, use `/repo-security-checkup --last`. The [saved summary](docs/report.md#read-the-last-summary) shows the date, commit, counts, and gaps. It runs locally and leaves the next comparison unchanged.
 
 ## What it checks
@@ -67,7 +69,7 @@ To see the last result again, use `/repo-security-checkup --last`. The [saved su
 | Changelogs and advisories | Fixes for a vulnerability that are in no release yet, advisories that are still a draft, private reports that nobody answered | the plugin itself and gh |
 | GitHub settings | Protections that are off, workflows in a repository with Actions disabled, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |
 
-It checks what is on the remote, not unpushed changes. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. The result is saved in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).
+It checks what is on the remote, not unpushed changes. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. A full checkup saves the result in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).
 
 It does not look for vulnerabilities in your own code. For that, use Anthropic's [Claude Security plugin](https://code.claude.com/docs/en/claude-security).
 

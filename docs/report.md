@@ -1,14 +1,24 @@
 # Reading the report
 
+## Preview current counts
+
+Run `/repo-security-checkup --preview` in Claude Code. You can add a folder after `--preview`. From the plugin checkout, run `python3 -I scripts/checkup.py --preview --repo <path>`. You cannot combine `--preview` with `--last`.
+
+A preview runs the usual checks once and can [contact the same services](data.md#what-leaves-your-computer). It shows the commit, result, and changes since the last saved checkup. You get counts by check, including suppressed problems and gaps. The total can stay the same when one problem is new and another is no longer found.
+
+When the checked branch of a GitHub repository has workflows, the preview shows whether GitHub Actions is on or off for the repository. Unknown means the check could not verify the setting.
+
+The preview saves no result and leaves reminders unchanged. For individual findings, run `/repo-security-checkup`. It checks again against the same saved result, so the findings may change. If you have never saved a result, both runs count as a first checkup.
+
 ## Read the last summary
 
 Run `/repo-security-checkup --last` in Claude Code. You can add a folder after `--last`. From the plugin checkout, run `python3 -I scripts/checkup.py --last --repo <path>`.
 
 The summary gives the saved time, repository, branch, commit, and result. It shows the change counts and groups the gaps by check. A **Clear** result applies only to that earlier checkup. The remote, tools, and data sources may have changed since then.
 
-Reading the summary leaves the comparison and reminder date alone. Worktrees of one clone share the last successful save. If a checkup is still running, you see the previous save. If the clone has no summary yet, run a fresh checkup once. Older results still work as the basis for comparison.
+Reading the summary leaves the comparison and reminder date alone. Worktrees of one clone share the last successful save. If a checkup is still running, you see the previous save. If the clone has no summary yet, run a full checkup once. Older results still work as the basis for comparison.
 
-Use the normal command for a fresh report with individual findings. A new checkup updates the comparison. It cannot recreate an earlier report.
+Use the normal command for a fresh report with individual findings. A full checkup updates the comparison. It cannot recreate an earlier report.
 
 ## The result
 
@@ -42,14 +52,14 @@ One line can hold several problems of the same package or workflow. It starts wi
 
 ## Reminders
 
-When a last checkup is 30 or more days old, you see this when you start or resume a session, in any folder:
+When the last saved checkup is 30 or more days old, you see this when you start or resume a session, in any folder.
 
 ```text
 Security checkup due: ~/work/shop (last one 45 days ago), ~/work/site (last one 33 days ago).
 Run /repo-security-checkup <folder>.
 ```
 
-The five oldest are named and the rest are counted. A `?` in a name stands for a character that cannot be shown safely. A repository is no longer mentioned after its next checkup, whatever the result of that checkup is. Two clones of the same repository count separately, because each has its own last result.
+The five oldest are named and the rest are counted. A `?` in a name stands for a character that cannot be shown safely. A repository is no longer mentioned after its next successful save, whatever the result of that checkup is. Two clones of the same repository count separately, because each has its own last result.
 
 - **Another number of days, or no reminders at all:** change `Days until a reminder` of this plugin in `/config`. `0` switches the reminder off.
 - **No reminders for one repository:** move [the folder with its last result](data.md#what-is-saved) away. The next checkup there is then a first one, also in its other worktrees, so read the next section before you do it.
