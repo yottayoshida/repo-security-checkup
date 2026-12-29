@@ -1,7 +1,7 @@
 {
   "name": "repo-security-checkup",
   "version": "0.2.0",
-  "description": "Check your repository's dependencies, install scripts, pinned versions, GitHub Actions and settings, AI tools, Git history, contact exports, published packages, and fixes still awaiting release. See what changed, what was skipped, and the last saved summary. Includes a reminder.",
+  "description": "Check your repository's dependencies, install scripts, pinned versions, GitHub Actions and settings, AI tools, Git history, contact exports, published packages, fixes still awaiting release, and open issues that tell everybody about a hole. See what changed, what was skipped, and the last saved summary. Includes a reminder.",
   "license": "MIT OR Apache-2.0",
   "author": {
     "name": "Iori Yoshida",

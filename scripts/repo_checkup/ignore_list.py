@@ -12,6 +12,7 @@ START = {
     "changelogs": re.compile("unreleased-fix:"),
     "contacts": re.compile("contacts:"),
     "runtimes": re.compile("(old-runtime|ended-runtime|frozen-packages|trusted-certificate):|no-updates$"),
+    "issues": re.compile("public-hole:"),
     "install-scripts": re.compile("(install-script|not-an-archive|bundled-packages|script-in-lockfile):"),
 }
 

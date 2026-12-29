@@ -26,13 +26,13 @@ NOT_LOCKED = "The folder with the git data of this clone cannot be locked, so an
 
 
 @contextmanager
-def only_one(common_dir):
+def only_one(folder, wait=False):
     # Never make a file for this: a checkup that was killed would leave it behind, and every later one would stop.
     handle = None
     try:
         try:
-            handle = os.open(common_dir, os.O_RDONLY)
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            handle = os.open(folder, os.O_RDONLY)
+            fcntl.flock(handle, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SetupError(BUSY) from None
         except OSError:
@@ -81,14 +81,14 @@ def _is_known(value):
 def save(common_dir, data, findings):
     items = [asdict(f) for f in findings]
     version = CONTACTS_FORMAT if any(item["check"] == "contacts" for item in items) else FORMAT
-    _write(common_dir / FOLDER, FILE, json.dumps({**data, "format": version, "findings": items}, indent=1))
+    write(common_dir / FOLDER, FILE, json.dumps({**data, "format": version, "findings": items}, indent=1))
 
 
 def remember(common_dir, folder):
     # Never keep all clones in one file: when two checkups end together, one would write the list without the other.
     # Never keep only one folder of a clone either: it can be a worktree, and when that is deleted, nothing would lead to the clone any more.
     entry = json.dumps([str(common_dir), str(folder)])
-    _write(_list(), digest(entry), entry)
+    write(_list(), digest(entry), entry)
 
 
 def clones():
@@ -111,7 +111,7 @@ def _list():
     return Path(state) / FOLDER / "clones"
 
 
-def _write(folder, name, body):
+def write(folder, name, body):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=folder, prefix=".new-")
     try:

@@ -46,13 +46,21 @@ def locate(repo_path):
     return root, common_dir
 
 
+def remote_of(root):
+    done = tools.git(["-C", str(root), "remote", "get-url", "origin"])
+    if done.code != 0:
+        raise SetupError("This repository has no remote named origin, so there is no default branch to check.")
+    host, name, github = read_address(done.stdout.decode("utf-8", "replace").strip())
+    return host, name or plain(root.name), github
+
+
 class Source:
     # Never read the working tree: a branch or an unsaved edit would then decide
     # what is still open on the default branch.
 
     def __init__(self, root, common_dir):
         self.root, self.common_dir = root, common_dir
-        self.host, self.repository, self.github = self._remote()
+        self.host, self.repository, self.github = remote_of(root)
         self.branch, remote_commit, refs = self._default_branch()
         self.remote_tips = None if refs is None else list(refs.values())
         self.remote_tags = {ref[len(TAGS):]: tip for ref, tip in (refs or {}).items() if ref.startswith(TAGS)}
@@ -68,14 +76,6 @@ class Source:
 
     def _git(self, *args, **options):
         return tools.git(["-C", str(self.root), *args], **options)
-
-    def _remote(self):
-        done = self._git("remote", "get-url", "origin")
-        if done.code != 0:
-            raise SetupError("This repository has no remote named origin, so there is no default branch to check.")
-        url = done.stdout.decode("utf-8", "replace").strip()
-        host, name, github = read_address(url)
-        return host, name or plain(self.root.name), github
 
     def _default_branch(self):
         done = self._git("ls-remote", "--symref", "origin", "HEAD", "refs/heads/*", "refs/tags/*", timeout=30)

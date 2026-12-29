@@ -185,6 +185,29 @@ A fix for a vulnerability that has not reached your users is a problem, as far a
 - **GitHub gives an empty list also to someone who may not see the advisories.** So "none" only counts for a sign-in with admin rights on the repository and the right `repo` or `repository_advisories:read`. For everybody else, and for a fine-grained token, which does not say what it may see, both are listed as not checked. Advisories that such a sign-in can see are still reported.
 - **They cannot be put on the ignore list**, because everybody can read it. A line there would tell them that there is a hole.
 
+## Open issues
+
+Everybody can read the issues of a public repository. When one of them says in which case a protection of your project does not work, it says so to attackers too, and until a release has the fix, only they can use it. This often happens without bad intent, because an issue is where people write down what is still to be fixed.
+
+| Name in the report | A problem when | Rated |
+|---|---|---|
+| `public-hole` | The repository is public, and from the text of an open issue a reader learns in which case the project lets something through that it is meant to stop, lets somebody else run code or read secrets, or loses data that it is meant to keep. A text which says that a release with the fix is out is no problem | medium |
+
+- **Claude reads the text, and the plugin makes sure that none is left out**, because no rule can tell what a text means. Every open issue of a public repository has been read to its end, with the comments of its author and of the maintainers, since one of them last changed it, or the report lists it as not checked.
+- **How this works:** a script writes each issue that is new or changed into a file of its own, and an agent that can do nothing but read files answers `hole` or `no`. The last line of each file holds a code, and an answer without the right code does not count. An issue that somebody outside the project opened gets an agent of its own, so that its text cannot change the answers to others. Up to 50 issues are read at a time.
+- **An answer can be wrong.** When the agent is not sure, it says `hole`. Under **Checked** you see the numbers of the issues in which no such text was seen, so that you can look yourself. To have some of them read again, up to 50 at a time, use `--again` with their numbers, as below. The earlier answer is gone at once, so the issue is not checked until there is a new one. An issue that is no problem to you can go on the [ignore list](report.md#living-with-a-problem).
+- **An answer counts until the text changes**, or until a new version of the plugin asks another question.
+- **Comments by other people** are not read, because otherwise anybody could write that a hole is closed. **Checked** says how many there are. A maintainer is somebody whom GitHub shows to your sign-in as the owner, a member or a collaborator. GitHub can hide that somebody belongs to an organization, and their comments then count as those of other people.
+- **Reported as not checked:** an issue with more than 20,000 characters or 100 comments, one that nobody has read since it changed, and all of them when gh is not there or not signed in, or when GitHub does not give the whole list or it has more than 2,000 issues. As long as one open issue is too long or has too many comments, the result is never `Clear`.
+- **Not looked at:** closed issues, pull requests and discussions; pictures, and what a link leads to; and issues on any other host than github.com.
+- **Without Claude**, answer yourself. The first command names the files. Read each one, and give the code from its last line with your answer. Then run the checkup:
+
+```bash
+python3 -I scripts/issues.py --repo <path>
+python3 -I scripts/issues.py --repo <path> --answer 12=hole:1a2b3c 15=no:4d5e6f
+python3 -I scripts/issues.py --repo <path> --again 15
+```
+
 ## Settings on GitHub
 
 Read with `gh` for the repository that the remote `origin` names, if it is on github.com. Most of them are only shown to a sign-in with admin rights on the repository. Without those rights GitHub gives almost the same answer as for a setting that is off, so the plugin reads the text of the answer too, and says not checked when it is not sure.

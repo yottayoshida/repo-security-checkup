@@ -17,10 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `unreleased-fix`: a fix that a changelog lists under Security, but in no released version yet, is a problem.
 - `unpublished-advisory`: in a public repository, a security advisory that is still a draft is a problem when the version with the fix has a tag, or when nobody changed it for 30 days.
 - `unanswered-report`: in a public repository, a vulnerability that somebody reported privately is a problem until somebody accepts or closes the report.
+- `public-hole`: in a public repository, an open issue is a problem when it tells everybody about a hole, and not that a release with the fix is out. Claude reads every issue that is new or changed, and the report lists those that nobody has read.
 
 ### Changed
 
-- If you go back to 0.2.0 after a checkup that found an `unreleased-fix` or one of the problems with a version outside a lockfile, it stops with an error and changes nothing.
+- A public repository with open issues is `Clear` only when somebody has read them. Claude does that as a part of the checkup. If you run the plugin without Claude, answer with `scripts/issues.py`.
+- If you go back to 0.2.0 after a checkup that found an `unreleased-fix`, a `public-hole` or one of the problems with a version outside a lockfile, it stops with an error and changes nothing.
 - Guesses of `generic-api-key` start with the file that has the most lines with one, and the report says for each file how many lines that is. Files whose names are hidden come after them.
 
 ### Fixed
