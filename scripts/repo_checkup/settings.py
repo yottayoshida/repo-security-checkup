@@ -17,6 +17,7 @@ ELSEWHERE = ("", "gitlab.com", "bitbucket.org", "codeberg.org")
 
 SETTINGS = {
     "force-push": ("medium", "settings/branches"),
+    "no-review": ("low", "settings/branches"),
     "workflow-token": ("medium", "settings/actions"),
     "workflow-approval": ("low", "settings/actions"),
     "fork-approval": ("low", "settings/actions"),
@@ -28,8 +29,9 @@ SETTINGS = {
     "security-policy": ("low", "security/policy"),
     "deploy-keys": ("medium", "settings/keys"),
     "webhooks": ("medium", "settings/hooks"),
+    "replaceable-releases": ("low", "settings"),
 }
-ONLY_IF_PUBLIC = ("fork-approval", "self-hosted-runners", "private-reporting", "security-policy")
+ONLY_IF_PUBLIC = ("fork-approval", "self-hosted-runners", "private-reporting", "security-policy", "replaceable-releases")
 # Never accept these by name alone: one that is added later would then be hidden too.
 NUMBERED = ("self-hosted-runners", "deploy-keys", "webhooks")
 # Never use one name for both: who accepts that they can skip a rule themselves did not accept that there is none.
@@ -37,8 +39,14 @@ SKIPPED = "bypass"
 ENTRY = re.compile("|".join([*(f"{name}:[0-9]+" if name in NUMBERED else name for name in SETTINGS), f"force-push:{SKIPPED}"]))
 WANTED = "a name as the report gives it with a problem, such as `dependabot-alerts`, or `deploy-keys:123` with the number"
 WORKFLOW = "actions/permissions/workflow"
-GRAPHQL = "graphql"
-POLICY = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){isSecurityPolicyEnabled}}"
+ALERT_LIST, PEOPLE, RELEASES = "dependabot/alerts?per_page=1", "collaborators?permission=push&per_page=100", "releases?per_page=30"
+# Never let gh pass on these lists as they are: they hold the names of people, and what is wrong with a dependency.
+ONLY = {
+    ALERT_LIST: "{alerts: length}",
+    PEOPLE: '{people: [.[] | select(.type == "User")] | length}',
+    RELEASES: "{releases: [.[] | select(.draft | not)] | length}",
+}
+QUESTIONS = POLICY, RULE = "isSecurityPolicyEnabled", "defaultBranchRef{refUpdateRule{allowsForcePushes requiredApprovingReviewCount requiresCodeOwnerReviews}}"
 
 NOT_GITHUB = "the address of the remote does not name a repository on github.com, the only place this check can ask"
 MISSING_TOOL = "gh is not installed"
@@ -62,6 +70,8 @@ WHY_FILE_GONE = "A setting is listed here when the remote now has another addres
 Answer = namedtuple("Answer", "status body more code")
 Result = namedtuple("Result", "problems unread not_here seen", defaults=((), "", "", ()))
 FINE = Result()
+Protection = namedtuple("Protection", "allows_force for_you approvals unread", defaults=(None, None, None, ""))
+NONE = Protection(True, True, 0)
 
 
 def run(source, folder, earlier=()):
@@ -118,28 +128,37 @@ def _results(answer):
     visibility = repository.get("visibility")
     judges = {name: judge for name, judge in JUDGES.items() if visibility == "public" or name not in ONLY_IF_PUBLIC}
     branch = quote(repository["default_branch"], safe="")
-    protection, rules = f"branches/{branch}/protection", f"rules/branches/{branch}?per_page=100"
-    paths = sorted({protection, rules, *(path for path, _ in judges.values())})
+    protection, rules, shown = f"branches/{branch}/protection", f"rules/branches/{branch}?per_page=100", f"branches/{branch}"
+    # Never ask these for an admin: they do not say that the rule leaves admins out, and an admin whose token sees less would then get "fine".
+    others = {RULE, shown} if _get(repository, "permissions", "admin") is False else set()
+    paths = sorted({protection, rules, PEOPLE, *others, *(path for *needed, _ in judges.values() for path in needed)})
     ask = partial(_ask, repository["full_name"])
     with ThreadPoolExecutor(len(paths)) as pool:
         answers = dict(zip(paths, pool.map(ask, paths)))
+    # Never wait for both from somebody who is not an admin: the first one says "Not Found" to them on every plan.
+    if all(answers[path].status == 403 and _message(answers[path]).startswith("Upgrade to GitHub") for path in ((rules,) if others else (protection, rules))):
+        on_branch = dict.fromkeys(("force-push", "no-review"), Result(not_here=NOT_IN_PLAN))
+    else:
+        protected, name = _protection(answers[protection], answers.get(RULE), answers.get(shown)), plain(repository["default_branch"])
+        on_branch = {"force-push": _force_push(name, protected, answers[rules], ask), "no-review": _no_review(name, protected, answers[rules], answers[PEOPLE])}
     unasked = Result(not_here=NOT_PUBLIC) if visibility in ("private", "internal") else Result(unread=NOT_SHOWN)
     return {
         **dict.fromkeys(ONLY_IF_PUBLIC, unasked),
-        **{name: judge(answers[path]) for name, (path, judge) in judges.items()},
-        "force-push": _force_push(repository["default_branch"], answers[protection], answers[rules], ask),
+        **{name: judge(*(answers[path] for path in needed)) for name, (*needed, judge) in judges.items()},
+        **on_branch,
         "secret-scanning": _scanning(answer, answers[WORKFLOW], "secret_scanning", "secret scanning is off"),
         "push-protection": _scanning(answer, answers[WORKFLOW], "secret_scanning_push_protection", "pushes that hold a known kind of secret are not stopped"),
     }
 
 
 def _ask(name, path=""):
-    if path == GRAPHQL:
+    if path in QUESTIONS:
         owner, short = name.split("/")
+        query = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{path}}}}}"
         # Never use `-F` here: gh would send a name such as `2048` as a number, and GitHub refuses that.
-        question = ["-f", f"query={POLICY}", "-f", f"owner={owner}", "-f", f"name={short}", GRAPHQL]
+        question = ["-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={short}", "graphql"]
     else:
-        question = ["--method", "GET", f"repos/{name}/{path}".rstrip("/")]
+        question = ["--method", "GET", *(["--jq", ONLY[path]] if path in ONLY else []), f"repos/{name}/{path}".rstrip("/")]
     done = tools.run(TOOL, ["api", "--hostname", "github.com", "--include", *question], timeout=30, pass_env=tools.GH_ENV)
     head, _, body = done.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
     status = re.match(rb"HTTP/\S+ (\d{3})\b", head)
@@ -184,49 +203,122 @@ def _switch(answer, fine, bad, label, *keys):
     return Result([("", label)]) if value == bad else Result(unread=_why(answer))
 
 
-def _alerts(answer):
-    if answer.status == 204:
+def _alerts(answer, listed):
+    if answer.status == 204 or _number(listed, "alerts") is not None:
         return FINE
-    if answer.status == 404 and _message(answer) == "Vulnerability alerts are disabled.":
+    if (answer.status, _message(answer)) == (404, "Vulnerability alerts are disabled.") or (
+            listed.status, _message(listed)) == (403, "Dependabot alerts are disabled for this repository."):
         return Result([("", "GitHub does not tell you when a dependency has a known vulnerability")])
-    return Result(unread=_why(answer))
+    return Result(unread=_why(listed if answer.status in (403, 404) else answer))
+
+
+def _number(answer, field):
+    number = _get(_shown(answer), field)
+    return number if type(number) is int else None
+
+
+def _releases(setting, releases):
+    number = _number(releases, "releases")
+    if number == 0 and not releases.more:
+        return FINE
+    # Never look at the releases themselves for the setting: those from before it was on can still be replaced.
+    result = _switch(setting, (True,), False, "the files and the tag of a release can be replaced after it was published", "enabled")
+    if number or not result.problems:
+        return result
+    return Result(unread=TOO_MANY if number == 0 else _why(releases))
+
+
+def _refused(answer):
+    # Never look at the value beside an error: GitHub gives status 200 for a question that failed, too.
+    shown = _shown(answer)
+    if not isinstance(shown, dict) or "errors" not in shown:
+        return ""
+    errors = shown["errors"] if isinstance(shown["errors"], list) else []
+    return NOT_SHOWN if any(_get(error, "type") in ("NOT_FOUND", "FORBIDDEN") for error in errors) else NO_ANSWER
 
 
 def _policy(answer):
-    shown = _shown(answer)
-    if isinstance(shown, dict) and "errors" in shown:
-        # Never look at the value beside an error: GitHub gives status 200 for a question that failed, too.
-        errors = shown["errors"] if isinstance(shown["errors"], list) else []
-        return Result(unread=NOT_SAID if any(_get(error, "type") in ("NOT_FOUND", "FORBIDDEN") for error in errors) else NO_ANSWER)
     label = "GitHub finds no security policy, such as a `SECURITY.md`, to tell people how to report a vulnerability"
-    result = _switch(answer, (True,), False, label, "data", "repository", "isSecurityPolicyEnabled")
+    refused = _refused(answer)
+    result = Result(unread=refused) if refused else _switch(answer, (True,), False, label, "data", "repository", "isSecurityPolicyEnabled")
     # Never give the usual reason here: it blames missing admin rights, and everybody may see this.
     return result._replace(unread=NOT_SAID) if result.unread == NOT_SHOWN else result
 
 
-def _force_push(branch, protection, rules, ask):
-    if all(answer.status == 403 and _message(answer).startswith("Upgrade to GitHub") for answer in (protection, rules)):
-        return Result(not_here=NOT_IN_PLAN)
-    allowed = _get(_shown(protection), "allow_force_pushes", "enabled")
-    for_admins = _get(_shown(protection), "enforce_admins", "enabled")
-    if allowed is False and for_admins is True:
-        return FINE
+def _protection(answer, rule, shown):
+    allows_force = _get(_shown(answer), "allow_force_pushes", "enabled")
+    if isinstance(allows_force, bool):
+        reviews = answer.body.get("required_pull_request_reviews", {"required_approving_review_count": 0})
+        approvals = _approvals(_get(reviews, "required_approving_review_count"), _get(reviews, "require_code_owner_reviews"))
+        return Protection(allows_force, rule is not None or _get(answer.body, "enforce_admins", "enabled"), approvals, _why(answer))
+    if answer.status == 404 and _message(answer) == "Branch not protected":
+        return NONE
+    if rule is None:
+        return Protection(unread=_why(answer))
+    refused, branch = _refused(rule), _get(_shown(rule), "data", "repository", "defaultBranchRef")
+    if refused or not isinstance(branch, dict) or "refUpdateRule" not in branch:
+        return Protection(unread=refused or _why(rule))
+    if branch["refUpdateRule"] is None:
+        # Never take this alone for "not protected": it could also mean that GitHub does not show the rule.
+        if _get(_shown(shown), "protection", "enabled") is False:
+            return NONE
+        return Protection(unread=NOT_SHOWN if shown.status == 200 else _why(shown))
+    given = partial(_get, branch, "refUpdateRule")
+    return Protection(given("allowsForcePushes"), True, _approvals(given("requiredApprovingReviewCount"), given("requiresCodeOwnerReviews")), _why(rule))
+
+
+def _approvals(count, by_owners, by_teams=()):
+    # Never call it "no approval" when only some files need one: then somebody decided that the others do not.
+    teams = by_teams if isinstance(by_teams, list) else []
+    return 1 if by_owners is True or any(_get(team, "minimum_approvals") not in (0, None) for team in teams) else count
+
+
+def _listed(rules):
     listed = _shown(rules) if isinstance(rules.body, list) else None
-    sets = {_get(rule, "ruleset_id") for rule in listed or [] if _get(rule, "type") == "non_fast_forward"}
+    return listed or [], listed is not None and not rules.more and all(isinstance(_get(rule, "type"), str) for rule in listed)
+
+
+def _no_review(branch, protected, rules, people):
+    listed, every_rule_read = _listed(rules)
+    given = [partial(_get, rule, "parameters") for rule in listed if _get(rule, "type") == "pull_request"]
+    counts = [protected.approvals, *(_approvals(get("required_approving_review_count"), get("require_code_owner_review"), get("required_reviewers")) for get in given)]
+    if any(type(count) is int and count > 0 for count in counts):
+        return FINE
+    number = _number(people, "people")
+    if number == 1 and not people.more:
+        return FINE
+    if type(protected.approvals) is not int:
+        return Result(unread=protected.unread)
+    if not every_rule_read or any(type(count) is not int for count in counts):
+        return Result(unread=TOO_MANY if rules.more else _why(rules))
+    if not number:
+        return Result(unread=_why(people))
+    if number == 1:
+        return Result(unread=TOO_MANY)
+    return Result([("", f"a change can get into `{branch}` without the approval of a second person")])
+
+
+def _force_push(branch, protected, rules, ask):
+    allowed, for_you = protected.allows_force, protected.for_you
+    if allowed is False and for_you is True:
+        return FINE
+    listed, every_rule_read = _listed(rules)
+    sets = {_get(rule, "ruleset_id") for rule in listed if _get(rule, "type") == "non_fast_forward"}
     details = [ask(f"rulesets/{number}") for number in sets if isinstance(number, int)]
     skips = [_get(_shown(answer), "current_user_can_bypass") for answer in details]
     if any(skip in ("never", "pull_requests_only") for skip in skips):
         return FINE
-    skipped = allowed is False and for_admins is False
-    unprotected = skipped or allowed is True or protection.status == 404 and _message(protection) == "Branch not protected"
-    every_rule_read = listed is not None and not rules.more and all(isinstance(_get(rule, "type"), str) for rule in listed)
+    skipped = allowed is False and for_you is False
+    unprotected = skipped or allowed is True
     unruled = every_rule_read and len(skips) == len(sets) and all(skip in ("always", "exempt") for skip in skips)
     if unprotected and unruled:
-        rule = f"the rule that blocks force pushes to `{plain(branch)}`"
+        rule = f"the rule that blocks force pushes to `{branch}`"
         return Result([(SKIPPED, f"{rule} does not apply to you") if skipped or skips else ("", f"{rule} is off")])
-    if unprotected and rules.more:
+    if not unprotected:
+        return Result(unread=protected.unread)
+    if rules.more:
         return Result(unread=TOO_MANY)
-    needed = [rules, *details] if unprotected else [protection]
+    needed = [rules, *details]
     return Result(unread=_why(next((answer for answer in needed if answer.status != 200), needed[0])))
 
 
@@ -284,12 +376,13 @@ JUDGES = {
         "workflows of a first pull request run without approval unless its author is new to GitHub", "approval_policy")),
     "self-hosted-runners": ("actions/runners?per_page=100", partial(
         _each, judge=lambda item: "a self-hosted runner in a public repository can be made to run code from a pull request", field="runners")),
-    "dependabot-alerts": ("vulnerability-alerts", _alerts),
+    "dependabot-alerts": ("vulnerability-alerts", ALERT_LIST, _alerts),
     "private-reporting": ("private-vulnerability-reporting", lambda answer: _switch(
         answer, (True,), False, "nobody can report a vulnerability to you privately on GitHub", "enabled")),
-    "security-policy": (GRAPHQL, _policy),
+    "security-policy": (POLICY, _policy),
     "deploy-keys": ("keys?per_page=100", partial(_each, judge=_deploy_key)),
     "webhooks": ("hooks?per_page=100", partial(_each, judge=_webhook)),
+    "replaceable-releases": ("immutable-releases", RELEASES, _releases),
 }
 
 
