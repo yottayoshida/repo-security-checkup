@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import re
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime
 from itertools import accumulate
 
-from .model import SEVERITIES, listed, plain, verdict
+from .model import SEVERITIES, SOURCE, SetupError, listed, plain, result_for, verdict
 
 NEVER_CHECKED = (
     "Vulnerabilities in your own code. Anthropic's Claude Security plugin looks for those (`/claude-security`).",
@@ -11,6 +15,7 @@ NEVER_CHECKED = (
     "What the words in files for AI coding tools ask a model to do, commands inside the text of a skill, and the scripts, programs and containers that hooks and MCP servers start. Also not a file that is downloaded first and run later, and the hooks and servers of tools other than Claude Code, except `.cursor/mcp.json`.",
     "Known vulnerabilities in a language itself, such as Go's standard library, Python or Node.js, and dependency files with a name that the plugin does not know.",
     "Secrets in pull requests, in commit messages, and in the files that gitleaks skips, such as images and lockfiles.",
+    "Personal data outside the selected email and phone columns of CSV and TSV files on the fetched default branch.",
     "The files in other versions of your published packages than the one people get by default, except for problems that were found in them before. Also not packages at other registries, container images and release files, and not who published a version on PyPI. On npm and crates.io the plugin looks at who published each version since the first checkup, but one that somebody else published with your own account is only found when the repository has no tag or commit for it, and one from your own workflow is not found.",
     "The settings of your account or organization on GitHub or at a registry.",
 )
@@ -23,9 +28,90 @@ WHY_FILE_GONE = (
 )
 
 
-def render(source, checks, units, comparison, previous, versions):
+@dataclass
+class Summary:
+    verdict: str
+    new: int
+    still_open: int
+    not_rechecked: int
+    file_gone: int
+    gone: int
+    newly_suppressed: int
+    suppressed: int
+    not_checked: dict
+
+    @property
+    def open(self):
+        return self.new + self.still_open + self.not_rechecked + self.file_gone
+
+    def headline(self, findings):
+        exploited = [finding for finding in findings if finding.exploited]
+        return (
+            f"**{self.verdict}** · {self.open} open"
+            f" ({self.new} new, {self.not_rechecked} not rechecked, {self.file_gone} file gone)"
+            f" · {sum(self.not_checked.values())} not checked"
+            f" · {self.newly_suppressed + self.suppressed} suppressed ({self.newly_suppressed} new)"
+            + (f" · {len(exploited)} used in attacks ({sum(bool(f.newly_exploited) for f in exploited)} new)" if exploited else "")
+        )
+
+
+def summarize(comparison, units):
+    return Summary(
+        verdict=verdict(comparison, units),
+        new=len(comparison.new), still_open=len(comparison.still_open), gone=len(comparison.gone),
+        not_rechecked=len(comparison.not_rechecked), file_gone=len(comparison.file_gone),
+        newly_suppressed=len(comparison.newly_suppressed), suppressed=len(comparison.suppressed),
+        not_checked=dict(Counter(unit.check for unit in units if not unit.checked)),
+    )
+
+
+def last(record, checks):
+    advice = "Run a checkup without --last to save a summary."
+    if record is None:
+        raise SetupError(f"There is no saved checkup for this clone. {advice}")
+    if "summary" not in record:
+        raise SetupError(f"The last result has no saved summary. {advice}")
+    titles = {SOURCE: "Latest commit", **{check.CHECK: check.TITLE for check in checks}}
+    try:
+        summary = Summary(**record["summary"])
+        gaps = summary.not_checked
+        counts = [value for name, value in vars(summary).items() if name not in ("verdict", "not_checked")]
+        if not all(type(n) is int and n >= 0 for n in counts):
+            raise ValueError
+        if not isinstance(gaps, dict) or not all(name in titles and type(n) is int and n > 0 for name, n in gaps.items()):
+            raise ValueError
+        findings = record["findings"]
+        checked = summary.new + summary.still_open
+        hidden = summary.newly_suppressed + summary.suppressed
+        if len(findings) != summary.open + hidden:
+            raise ValueError
+        hidden_positions = range(checked, checked + hidden)
+        if any(bool(f.suppressed) != (i in hidden_positions) for i, f in enumerate(findings)):
+            raise ValueError
+        incomplete = bool(summary.not_rechecked or summary.file_gone or gaps)
+        if summary.verdict != result_for(findings[:checked], incomplete):
+            raise ValueError
+        if not all(isinstance(record[key], str) and record[key] for key in ("branch", "repository")):
+            raise ValueError
+        if not re.fullmatch(r"[0-9a-f]{40}([0-9a-f]{24})?", record["commit"]):
+            raise ValueError
+        at = datetime.fromisoformat(record["at"]).isoformat()
+    except (KeyError, TypeError, ValueError):
+        raise SetupError(f"The last summary could not be read. {advice}") from None
+    lines = [
+        f"Last saved checkup: {at} · `{plain(record['repository'])}` · `{plain(record['branch'])}` at `{record['commit'][:7]}`",
+        "Nothing was refreshed. This result may be out of date.",
+        summary.headline(findings),
+        f"{summary.still_open} still open · {summary.gone} no longer found · {summary.newly_suppressed} newly suppressed",
+    ]
+    if gaps:
+        lines.append("Not checked: " + ", ".join(f"{titles[name]} ({n})" for name, n in gaps.items()))
+    return "\n".join(lines)
+
+
+def render(source, checks, units, comparison, previous, versions, summary=None):
     missing = [unit for unit in units if not unit.checked]
-    exploited = [finding for finding in comparison.to_keep() if finding.exploited]
+    summary = summary or summarize(comparison, units)
 
     def section(title, findings, dates=False, note="", more="", brief=False):
         return _section(title, findings, {check.CHECK: check for check in checks}, dates, note, more, brief)
@@ -33,11 +119,7 @@ def render(source, checks, units, comparison, previous, versions):
     lines = [
         f"# Security checkup: {source.repository}",
         "",
-        f"**{verdict(comparison, units)}** · {len(comparison.open + comparison.not_rechecked + comparison.file_gone)} open"
-        f" ({len(comparison.new)} new, {len(comparison.not_rechecked)} not rechecked, {len(comparison.file_gone)} file gone)"
-        f" · {len(missing)} not checked"
-        f" · {len(comparison.newly_suppressed + comparison.suppressed)} suppressed ({len(comparison.newly_suppressed)} new)"
-        + (f" · {len(exploited)} used in attacks ({sum(f.newly_exploited for f in exploited)} new)" if exploited else ""),
+        summary.headline(comparison.to_keep()),
         "",
         f"Looked at `{plain(source.branch)}` at `{source.commit[:7]}` ({source.date}). {_baseline(previous)}",
     ]

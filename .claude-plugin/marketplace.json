@@ -9,7 +9,7 @@
     {
       "name": "repo-security-checkup",
       "source": "./",
-      "description": "A regular security checkup for your own repository, with a reminder: known-vulnerable dependencies, new install scripts, risky GitHub Actions, risky files for AI coding tools, secrets in the git history, mistakes in your published packages, versions of them that somebody else published, fixes that have not reached your users, and risky settings on GitHub, compared with the last checkup, with everything it could not check listed."
+      "description": "Check your repository's dependencies, install scripts, GitHub Actions and settings, AI tools, Git history, contact exports, published packages, and fixes still awaiting release. See what changed, what was skipped, and the last saved summary. Includes a reminder."
     }
   ]
 }

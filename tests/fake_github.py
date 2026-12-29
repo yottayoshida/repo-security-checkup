@@ -16,6 +16,7 @@ from repo_checkup import settings, tools  # noqa: E402
 
 PROTECTION, RULES = "branches/main/protection", "rules/branches/main?per_page=100"
 WORKFLOW, FORKS = "actions/permissions/workflow", "actions/permissions/fork-pr-contributor-approval"
+ACTIONS = "actions/permissions"
 RUNNERS, ALERTS, REPORTING = "actions/runners?per_page=100", "vulnerability-alerts", "private-vulnerability-reporting"
 KEYS, HOOKS, POLICY = "keys?per_page=100", "hooks?per_page=100", "graphql"
 BRANCH, RULE = "branches/main", "graphql-rule"
@@ -54,6 +55,7 @@ GOOD = {
     "": (200, REPOSITORY),
     PROTECTION: (200, {"allow_force_pushes": {"enabled": False}, "enforce_admins": {"enabled": True}}),
     RULES: (200, []),
+    ACTIONS: (200, {"enabled": True}),
     WORKFLOW: (200, {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}),
     FORKS: (200, {"approval_policy": "first_time_contributors"}),
     RUNNERS: (200, {"total_count": 0, "runners": []}),
@@ -71,6 +73,7 @@ GOOD = {
 OFF = {
     "": (200, {**REPOSITORY, "security_and_analysis": {name: {"status": "disabled"} for name in SCANNING}}),
     PROTECTION: UNPROTECTED,
+    ACTIONS: (200, {"enabled": False}),
     WORKFLOW: (200, {"default_workflow_permissions": "write", "can_approve_pull_request_reviews": True}),
     FORKS: (200, {"approval_policy": "first_time_contributors_new_to_github"}),
     RUNNERS: (200, {"total_count": 1, "runners": [{"id": 6, "name": "build-box", "status": "offline"}]}),
@@ -84,7 +87,7 @@ OFF = {
 }
 NOT_ADMIN = {
     "": (200, {**{key: value for key, value in REPOSITORY.items() if key != "security_and_analysis"}, "permissions": {"admin": False, "push": True}}),
-    **dict.fromkeys((PROTECTION, WORKFLOW, FORKS, RUNNERS, ALERTS, KEYS, HOOKS, IMMUTABLE), NOT_FOUND),
+    **dict.fromkeys((PROTECTION, ACTIONS, WORKFLOW, FORKS, RUNNERS, ALERTS, KEYS, HOOKS, IMMUTABLE), NOT_FOUND),
     BRANCH: protected(True), RULE: rule({"allowsForcePushes": False, "requiredApprovingReviewCount": 1}), ALERT_LIST: (200, {"alerts": 0}), PEOPLE: (200, {"people": 2}),
 }
 ALL = set(settings.SETTINGS)
@@ -126,10 +129,11 @@ class SettingsTest(unittest.TestCase):
         answer = self.answers.get(path, NOT_FOUND) if name == "Owner/project" else NOT_FOUND
         return tools.Result(int(answer[0] // 100 != 2), response(*answer), "")
 
-    def look(self, answers=(), ignore="", host="github.com", github="Owner/project", gh=None, installed=True, tags=()):
+    def look(self, answers=(), ignore="", host="github.com", github="Owner/project", gh=None, installed=True, tags=(), files=((".github/workflows/ci.yml", "100644"),)):
         self.answers.update(answers)
         source = SimpleNamespace(host=host, github=github, repository="Owner/project", lines=lambda path: (ignore.splitlines(), ""),
                                  remote_tags=dict.fromkeys(tags or (), "0" * 40), remote_tips=None if tags is None else [])
+        source.entries = {path: (mode, "blob") for path, mode in files}
         with mock.patch.object(tools, "run", gh or self.gh), mock.patch.object(tools, "find", lambda tool: installed):
             units, findings = settings.run(source, None)
         named = {unit.shown: unit for unit in units}

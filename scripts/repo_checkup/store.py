@@ -15,6 +15,7 @@ from .model import Finding, SetupError, digest, read_json
 
 # Never save this as 1 or 2 again: a plugin from before the publishers were saved, or were compared with the repository, would close the problems about them.
 FORMAT = 3
+CONTACTS_FORMAT = 4
 FOLDER = "repo-security-checkup"
 FILE = "last.json"
 BUSY = (
@@ -53,7 +54,7 @@ def load(common_dir):
         text = ""
     try:
         data = read_json(text)
-        if not (data["format"] in (1, 2, FORMAT) and data["commit"] and isinstance(data["tools"], dict) and datetime.fromisoformat(data["at"]).tzinfo):
+        if not (data["format"] in (1, 2, FORMAT, CONTACTS_FORMAT) and data["commit"] and isinstance(data["tools"], dict) and datetime.fromisoformat(data["at"]).tzinfo):
             raise ValueError
         if data["format"] == 2:
             data["publishers"] = {name: {**known, "compared": known["until"]} for name, known in data.get("publishers", {}).items()}
@@ -78,7 +79,9 @@ def _is_known(value):
 
 
 def save(common_dir, data, findings):
-    _write(common_dir / FOLDER, FILE, json.dumps({"format": FORMAT, **data, "findings": [asdict(f) for f in findings]}, indent=1))
+    items = [asdict(f) for f in findings]
+    version = CONTACTS_FORMAT if any(item["check"] == "contacts" for item in items) else FORMAT
+    _write(common_dir / FOLDER, FILE, json.dumps({**data, "format": version, "findings": items}, indent=1))
 
 
 def remember(common_dir, folder):

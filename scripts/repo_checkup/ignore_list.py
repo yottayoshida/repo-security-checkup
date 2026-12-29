@@ -10,6 +10,7 @@ START = {
     "published": re.compile(f"({REGISTRY}):"),
     "ai-files": re.compile("ai:"),
     "changelogs": re.compile("unreleased-fix:"),
+    "contacts": re.compile("contacts:"),
     "install-scripts": re.compile("(install-script|not-an-archive|bundled-packages|script-in-lockfile):"),
 }
 
@@ -20,6 +21,10 @@ def hides_nothing(count, what):
 
 def read(source, check, form, wanted):
     lines, note = source.lines(IGNORE_LIST)
+    return parse(lines, check, form, wanted, note)
+
+
+def parse(lines, check, form, wanted, note=""):
     # Never cut at a `#` inside a line: what is left of a path would be a folder, and hide everything in it.
     entries = [re.split(r"\s#", line)[0].strip() for line in lines]
     entries = [entry for entry in entries if _check_of(entry) == check]

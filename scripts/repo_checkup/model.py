@@ -198,10 +198,15 @@ def compare(previous, units, findings, today):
 
 
 def verdict(comparison, units):
-    if any(f.exploited or f.severity in URGENT for f in comparison.open):
+    incomplete = comparison.not_rechecked or comparison.file_gone or any(not u.checked for u in units)
+    return result_for(comparison.open, bool(incomplete))
+
+
+def result_for(confirmed, incomplete):
+    if any(f.exploited or f.severity in URGENT for f in confirmed):
         return "Act now"
-    if comparison.open:
+    if confirmed:
         return "Review"
-    if comparison.not_rechecked or comparison.file_gone or any(not u.checked for u in units):
+    if incomplete:
         return "Incomplete"
     return "Clear"
