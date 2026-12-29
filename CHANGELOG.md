@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `/repo-security-checkup --preview` runs the usual checks and shows current counts without saving a result or resetting the reminder.
 - `/repo-security-checkup --last` shows the saved summary without running another checkup or resetting the reminder.
 - A check for possible contact exports in CSV and TSV files. It points to the Git object so you can find the file in private.
 - `actions-disabled` tells you when the default branch has workflows and GitHub Actions is off for the repository.

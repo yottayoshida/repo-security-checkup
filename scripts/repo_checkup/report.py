@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import accumulate
@@ -65,13 +65,43 @@ def summarize(comparison, units):
     )
 
 
+def _titles(checks):
+    return {SOURCE: "Latest commit", **{check.CHECK: check.TITLE for check in checks}}
+
+
+def preview(source, checks, comparison, previous, summary, actions):
+    lines = [
+        f"Preview of `{plain(source.repository)}` · `{plain(source.branch)}` at `{source.commit[:7]}`",
+        summary.headline(comparison.to_keep()),
+        _baseline(previous),
+    ]
+    changes = (
+        ("new", comparison.new), ("still open", comparison.still_open), ("no longer found", comparison.gone),
+        ("not rechecked", comparison.not_rechecked), ("file gone", comparison.file_gone),
+        ("newly suppressed", comparison.newly_suppressed), ("already suppressed", comparison.suppressed),
+    )
+    counts = defaultdict(list)
+    for label, findings in changes:
+        for name, count in Counter(f.check for f in findings).items():
+            counts[name].append(f"{count} {label}")
+    for name, count in summary.not_checked.items():
+        counts[name].append(f"{count} not checked")
+    for name, title in _titles(checks).items():
+        if name in counts:
+            lines.append(f"{title}: " + " · ".join(counts[name]))
+    if actions:
+        lines.append(f"Repository switch for GitHub Actions: {actions}.")
+    lines.append("Fresh checkup. Nothing was saved for comparison. Run without --preview to check again with full details.")
+    return "\n".join(lines)
+
+
 def last(record, checks):
     advice = "Run a checkup without --last to save a summary."
     if record is None:
         raise SetupError(f"There is no saved checkup for this clone. {advice}")
     if "summary" not in record:
         raise SetupError(f"The last result has no saved summary. {advice}")
-    titles = {SOURCE: "Latest commit", **{check.CHECK: check.TITLE for check in checks}}
+    titles = _titles(checks)
     try:
         summary = Summary(**record["summary"])
         gaps = summary.not_checked
