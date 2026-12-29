@@ -4,6 +4,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+The plugin now also finds problems outside the code and the lockfiles: open issues that tell everybody about a hole, fixes that are in no release yet, old versions of Node.js and of container images, and more settings on GitHub. With `--preview` and `--last` you see the counts without saving a new result.
+
+If you have an earlier version, run `claude plugin update repo-security-checkup@repo-security-checkup`, and start Claude Code again. The next checkup can list problems as new that were there before, because the earlier versions did not look for them.
+
 ### Added
 
 - `/repo-security-checkup --preview` runs the usual checks and shows current counts without saving a result or resetting the reminder.
@@ -22,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - A public repository with open issues is `Clear` only when somebody has read them. Claude does that as a part of the checkup. If you run the plugin without Claude, answer with `scripts/issues.py`.
-- If you go back to 0.2.0 after a checkup that found an `unreleased-fix`, a `public-hole` or one of the problems with a version outside a lockfile, it stops with an error and changes nothing.
+- If you go back to 0.2.0 after a checkup that found an `unreleased-fix`, a `public-hole`, a possible contact export or one of the problems with a version outside a lockfile, it stops with an error and changes nothing.
 - Guesses of `generic-api-key` start with the file that has the most lines with one, and the report says for each file how many lines that is. Files whose names are hidden come after them.
 
 ### Fixed
@@ -75,6 +81,7 @@ If you installed the plugin before this release, an update does not bring the ne
 - A problem found earlier stays open until a run looks at its file, commit, setting or package again, or at the file it moved to, and does not find it.
 - A reminder: when you start or resume Claude Code in a terminal, in any folder, it tells you if a repository that you checked on this computer had its last checkup 30 or more days ago.
 
-[Unreleased]: https://github.com/yottayoshida/repo-security-checkup/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/yottayoshida/repo-security-checkup/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/yottayoshida/repo-security-checkup/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/yottayoshida/repo-security-checkup/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yottayoshida/repo-security-checkup/releases/tag/v0.1.0

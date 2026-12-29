@@ -9,6 +9,7 @@ allowed-tools:
   - Bash(python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/issues.py")
   - Bash(python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/issues.py" --answer *)
   - Read(//**/repo-security-checkup/issues/**)
+  - Read(//**/repo-security-checkup/references/**)
 ---
 
 # Repository security checkup
