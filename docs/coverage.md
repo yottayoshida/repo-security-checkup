@@ -80,6 +80,23 @@ These files decide which programs an AI coding tool starts and what it is told, 
 
 A command that was written to hide what it does can get past these rules. They are there to catch mistakes and careless copies in your own repository.
 
+## Contact exports
+
+The plugin reads CSV and TSV files anywhere on the fetched default branch. It reports a **possible contact export** once per file, rated medium. A shared mailbox, business number, or example can also match. [Review it in private](report.md#when-a-table-may-hold-contact-data).
+
+The first nonempty row supplies the column names. The check needs both a known heading and a matching value in that column. Empty templates do not count. The check ignores case, spaces, dots, hyphens, and underscores in headings.
+
+| Column | Examples of headings | What counts |
+|---|---|---|
+| Email | `email`, `E-mail Address`, `contact_email`, `メールアドレス`, `電子メール` | An address with an `@` and a dot in the domain |
+| Telephone | `phone`, `telephone`, `mobile number`, `電話番号`, `携帯電話番号` | 7 to 15 digits, with optional spaces, parentheses, dots, hyphens, or a leading `+` |
+
+The file extension sets the separator. The check accepts UTF-8 with or without a byte order mark. It reads up to 200 matching entries in Git tree order, up to 1 MiB each and 8 MiB in total. A smaller file can still fit after a large one was skipped.
+
+**Not checked** includes entries beyond those limits, unreadable Git objects, symbolic links, Git LFS pointers, and files that cannot be parsed. A row with a different number of fields makes the file incomplete.
+
+This check leaves out other formats, free text, unrecognized headings, local edits, and earlier commits. It cannot tell whose data this is or whether anyone intended to share it. A clear result makes no claim about other personal data.
+
 ## Secrets in the git history
 
 Every commit on the branches and tags of the remote, and on the branches of the remote that your clone still remembers. A key that was removed later is still in the history, so it is still found.
@@ -141,6 +158,7 @@ Read with `gh` for the repository that the remote `origin` names, if it is on gi
 |---|---|---|
 | `force-push` | The rule that blocks force pushes to the default branch is off, both in branch protection and in the rulesets, or it does not apply to you (then named `force-push:bypass`) | medium |
 | `no-review` | Two or more people can push, and no rule, neither in branch protection nor in the rulesets, asks for an approval before a change gets into the default branch | low |
+| `actions-disabled` | The fetched default branch has workflow files and the repository has GitHub Actions turned off | low |
 | `workflow-token` | The token of a workflow can write unless the workflow says otherwise | medium |
 | `workflow-approval` | Workflows can create and approve pull requests | low |
 | `fork-approval` | The repository is public, and workflows of a first pull request run without approval unless its author is new to GitHub | low |
@@ -159,9 +177,10 @@ Read with `gh` for the repository that the remote `origin` names, if it is on gi
 - **`replaceable-releases`** goes by the setting. It only protects releases that are published after it is on, so older ones can still be replaced when it is no problem any more.
 - **Without admin rights** you still get `private-reporting` and `security-policy`, and, if you can push, `force-push`, `no-review` and `dependabot-alerts`. An exception that a rule makes for administrators does not count then, because it is not one for you.
 - **Listed as not available, not as a problem:** what a private repository on a free plan does not have; and `fork-approval`, `self-hosted-runners`, `private-reporting`, `security-policy` and `replaceable-releases` when the repository is not public. A problem that was found before stays open, because nobody looked at it again. If it no longer matters to you, put it on the [ignore list](report.md#living-with-a-problem).
-- **Not seen:** whether Actions is switched off, so its settings can be listed all the same; runners that an organization shares, and runners that remove themselves after each job unless one is there during the checkup; other people, teams, apps or deploy keys that may force push as an exception, and whether branch protection names you as one, which GitHub does not say; webhooks, rules for Actions and members of the organization; the rights of GitHub Apps; and two-factor sign-in of your account.
+- **`actions-disabled`** reads the [repository switch](https://docs.github.com/en/rest/actions/permissions#get-github-actions-permissions-for-a-repository) once if the snapshot has a regular `.yml` or `.yaml` file directly under `.github/workflows/`. Without one, the setting is listed as unavailable and an earlier finding stays open. The switch cannot tell you whether an individual workflow is enabled or a job ran or passed. Other Actions settings are checked independently.
+- The check misses runners that an organization shares and temporary runners that disappear before the checkup. It cannot tell which other people, teams, apps or deploy keys can bypass force-push rules, or whether branch protection makes an exception for you. It skips the organization's webhooks, Actions rules and members, GitHub App permissions, and your account's two-factor sign-in.
 - **Not read:** the alerts of Dependabot, secret scanning and code scanning. The plugin only looks at whether they are on. When it can only tell from the list of Dependabot alerts, gh passes on no more than a number.
-- **Not asked:** the settings of an archived repository, because nobody can change them there, and those on any other host than github.com. In an archived repository they are listed as not checked, so the result cannot be Clear. On gitlab.com, bitbucket.org, codeberg.org and in a folder on your computer there is nothing to check. For every other host, all settings are listed as not checked, and the result cannot be Clear: it can be a GitHub Enterprise Server, or a name for GitHub from your ssh settings, and the plugin cannot tell.
+- The check skips settings on archived repositories and hosts other than github.com. Archived repositories get **Not checked** for applicable settings. On gitlab.com, bitbucket.org, codeberg.org and in a folder on your computer there is nothing to check. Other hosts get **Not checked** for applicable settings because the plugin cannot tell GitHub Enterprise Server or an SSH alias from another host.
 
 `fork-approval` does not protect workflows that run on `pull_request_target`. Those run without approval, and zizmor reports them.
 

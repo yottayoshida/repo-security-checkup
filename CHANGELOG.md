@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `/repo-security-checkup --last` shows the saved summary without running another checkup or resetting the reminder.
+- A check for possible contact exports in CSV and TSV files. It points to the Git object so you can find the file in private.
+- `actions-disabled` tells you when the default branch has workflows and GitHub Actions is off for the repository.
 - `no-review`: when two or more people can push, it is a problem that a change can get into the default branch without an approval.
 - `replaceable-releases`: in a public repository with releases, it is a problem that immutable releases are off.
 

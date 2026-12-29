@@ -50,6 +50,8 @@ Start Claude Code 2.1.275 or later in your repository, and type these in turn:
 
 The first checkup downloads up to a few hundred megabytes of vulnerability lists, and can take ten minutes. You also need Python 3.9 or later, and a remote named `origin` ([full list](docs/coverage.md#what-it-needs)).
 
+To see the last result again, use `/repo-security-checkup --last`. The [saved summary](docs/report.md#read-the-last-summary) shows the date, commit, counts, and gaps. It runs locally and leaves the next comparison unchanged.
+
 ## What it checks
 
 | Place | What it looks for | Tool |
@@ -59,8 +61,9 @@ The first checkup downloads up to a few hundred megabytes of vulnerability lists
 | GitHub Actions | Mistakes in workflows that could let others run code or read your secrets | [zizmor](https://docs.zizmor.sh) |
 | Files for AI coding tools | Hooks and MCP servers that run a download or an unpinned package, permission to run any command, hidden text | the plugin itself |
 | Git history | Keys and tokens on every branch and tag, also those removed later | [gitleaks](https://github.com/gitleaks/gitleaks) |
+| [Contact exports](docs/coverage.md#contact-exports) | CSV and TSV files with possible email addresses or phone numbers on the default branch | the plugin itself, locally |
 | Published packages | Keys and private files in the latest version on npm, crates.io and PyPI, and, except on PyPI, new publishers and versions without a tag or commit, if the repository is public on GitHub | gitleaks and the plugin itself |
-| GitHub settings | Protections that are off, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |
+| GitHub settings | Protections that are off, workflows in a repository with Actions disabled, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |
 
 It checks what is on the remote, not unpushed changes. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. The result is saved in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).
 
