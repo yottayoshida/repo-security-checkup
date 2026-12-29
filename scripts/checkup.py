@@ -21,9 +21,14 @@ CHECKS = tuple(check for check in REPORTED if check is not exploited)
 def main():
     parser = argparse.ArgumentParser(prog="checkup", description="Check the security of your own repository and compare with the last checkup.")
     parser.add_argument("--repo", default=".", type=os.path.expanduser, metavar="PATH", help="a folder inside the repository (default: the current folder)")
+    parser.add_argument("--last", action="store_true", help="show the last saved summary without running a checkup")
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
+        if options.last:
+            _, common_dir = locate(options.repo)
+            print(report.last(store.load(common_dir), REPORTED))
+            return 0
         return checkup(options.repo)
     except SetupError as error:
         print(f"No checkup was made. {error}", file=sys.stderr)
@@ -57,10 +62,12 @@ def _look_and_compare(source):
     versions = {check.TOOL: tools.version(check.TOOL) for check in CHECKS if check.TOOL}
     comparison = compare(before, units, findings, now.date().isoformat())
     units += exploited.mark(comparison, before, now.date())
-    print(report.render(source, REPORTED, units, comparison, previous, versions), end="")
+    summary = report.summarize(comparison, units)
+    print(report.render(source, REPORTED, units, comparison, previous, versions, summary), end="")
     record = {
         "at": now.isoformat(timespec="seconds"), "repository": source.repository,
         "branch": source.branch, "commit": source.commit, "tools": versions, "scripts": scripts, "publishers": known_publishers,
+        "summary": vars(summary),
     }
     try:
         store.save(source.common_dir, record, comparison.to_keep())
