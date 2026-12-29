@@ -183,6 +183,16 @@ class AnAnswer(WithIssues, unittest.TestCase):
         self.assertIn("#12", self.look(issue(12), issue(15)).reason)
         self.assertEqual(issues.take(self.common_dir, [f"15=no:{codes[15]}", "15=no:000000"]), (["15"], []))
 
+    def test_is_forgotten_when_another_reader_gives_two_different_ones(self):
+        codes = self.codes(issue(12), issue(15))
+        self.answer(issue(12), issue(15), _12="no", _15="no")
+        issues.take(self.common_dir, ["12=hole:000000", "12=no:111111"])
+        self.assertEqual(self.look(issue(12), issue(15)).reason, "")
+        issues.take(self.common_dir, [f"12=hole:{codes[12]}", f"12=no:{codes[12]}"])
+        seen = self.look(issue(12), issue(15))
+        self.assertIn("#12", seen.reason)
+        self.assertNotIn("#15", seen.reason)
+
     def test_is_forgotten_when_the_issue_is_handed_out_again(self):
         found = issue(12), issue(15)
         self.answer(*found, _12="no", _15="no")

@@ -196,7 +196,7 @@ def hand_out(common_dir, issues, again=()):
 
 
 def take(common_dir, words):
-    told, taken, done, refused = {}, [], [], []
+    told, taken, done, refused, forgotten = {}, [], [], [], []
     for word in words:
         found = ANSWER.fullmatch(word)
         if found:
@@ -218,11 +218,14 @@ def take(common_dir, words):
             differ = len({answer for answer, _ in given}) > 1
             if differ or not known:
                 refused.append((f"#{number}", TWO_ANSWERS if differ else ANOTHER_MARK))
+                # Never keep an earlier answer here: the issue would count as read, although its reader gave two different ones.
+                if known and answers.pop(number, None):
+                    forgotten.append(number)
                 continue
             answers[number] = {"answer": given[0][0], "digest": known[-1][1]}
             taken.append(number)
             done += [folder / f"{number}.txt" for folder, _ in known]
-        if taken:
+        if taken or forgotten:
             _save(common_dir, answers)
     for path in done:
         path.unlink(missing_ok=True)
