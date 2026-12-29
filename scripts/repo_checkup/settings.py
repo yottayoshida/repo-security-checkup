@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from . import ignore_list, tools
 from .model import UNNAMED, Finding, Unit, plain, read_json
-from .source import github_name
+from .source import FILE_MODES, github_name
 
 CHECK = "settings"
 TITLE = "GitHub settings"
@@ -18,6 +18,7 @@ ELSEWHERE = ("", "gitlab.com", "bitbucket.org", "codeberg.org")
 SETTINGS = {
     "force-push": ("medium", "settings/branches"),
     "no-review": ("low", "settings/branches"),
+    "actions-disabled": ("low", "settings/actions"),
     "workflow-token": ("medium", "settings/actions"),
     "workflow-approval": ("low", "settings/actions"),
     "fork-approval": ("low", "settings/actions"),
@@ -39,6 +40,7 @@ SKIPPED = "bypass"
 ENTRY = re.compile("|".join([*(f"{name}:[0-9]+" if name in NUMBERED else name for name in SETTINGS), f"force-push:{SKIPPED}"]))
 WANTED = "a name as the report gives it with a problem, such as `dependabot-alerts`, or `deploy-keys:123` with the number"
 WORKFLOW = "actions/permissions/workflow"
+WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 ALERT_LIST, PEOPLE, RELEASES = "dependabot/alerts?per_page=1", "collaborators?permission=push&per_page=100", "releases?per_page=30"
 # Never let gh pass on these lists as they are: they hold the names of people, and what is wrong with a dependency.
 ONLY = {
@@ -59,6 +61,8 @@ TOO_MANY = "there are more than GitHub lists at once, so only the first ones wer
 ARCHIVED = "the repository is archived, where nobody can change them, so they were not looked at"
 NOT_PUBLIC = "they only matter in a public repository, so nobody asked"
 NOT_IN_PLAN = "a private repository on this plan does not have it"
+NO_WORKFLOWS = "the default branch has no workflow files"
+ACTIONS_NOTE = "`actions-disabled` checks only the repository switch. It cannot tell whether a job ran or passed"
 RUNNERS_NOTE = "`self-hosted-runners` covers only runners that are registered with this repository itself right now, not those that an organization shares"
 
 OWN_RULES = True
@@ -80,22 +84,24 @@ def run(source, folder, earlier=()):
     entries, note = ignore_list.read(source, CHECK, ENTRY, WANTED)
     units = {name: Unit(CHECK, CHECK, f"{source.repository.lower()} {name}", shown=name, ignored=entries) for name in SETTINGS}
     first = next(iter(units.values()))
-    first.note = note
+    has_workflows = any(WORKFLOW_FILE.fullmatch(path) and mode in FILE_MODES for path, (mode, _) in source.entries.items())
     answer, unread = _repository(source)
-    if unread:
-        return [unit.not_checked(unread) for unit in units.values()], []
-    repository, results, findings = answer.body, _results(answer), []
+    results = dict.fromkeys(SETTINGS, Result(unread=unread)) if unread else _results(answer, has_workflows)
+    if not has_workflows:
+        results["actions-disabled"] = Result(not_here=NO_WORKFLOWS)
+    findings = []
     for name, unit in units.items():
         # Never loop over the results instead: a setting that nothing judges would then count as checked.
         result = results[name]
         unit.not_here = result.not_here
         if result.unread:
             unit.not_checked(result.unread, {UNNAMED} if result.seen else (), result.seen)
-        findings += [_finding(unit, repository, name, *problem) for problem in result.problems]
+        findings += [_finding(unit, answer.body, name, *problem) for problem in result.problems]
     read = {name for name, unit in units.items() if unit.checked and not unit.not_here}
     idle = sorted(entry for entry in entries - {finding.place for finding in findings} if entry.split(":")[0] in read)
     first.note = ". ".join(filter(None, [
         note,
+        ACTIONS_NOTE if "actions-disabled" in read else "",
         RUNNERS_NOTE if "self-hosted-runners" in read else "",
         f"These lines of `{ignore_list.IGNORE_LIST}` hide nothing now: {', '.join(f'`{entry}`' for entry in idle)}" if idle else "",
     ]))
@@ -121,12 +127,14 @@ def _repository(source):
     return (answer, "") if known and github_name(_get(body, "full_name")) else (None, _why(answer))
 
 
-def _results(answer):
+def _results(answer, has_workflows):
     repository = answer.body
     if repository.get("archived") is True:
         return dict.fromkeys(SETTINGS, Result(unread=ARCHIVED))
     visibility = repository.get("visibility")
     judges = {name: judge for name, judge in JUDGES.items() if visibility == "public" or name not in ONLY_IF_PUBLIC}
+    if not has_workflows:
+        del judges["actions-disabled"]
     branch = quote(repository["default_branch"], safe="")
     protection, rules, shown = f"branches/{branch}/protection", f"rules/branches/{branch}?per_page=100", f"branches/{branch}"
     # Never ask these for an admin: they do not say that the rule leaves admins out, and an admin whose token sees less would then get "fine".
@@ -201,6 +209,13 @@ def _switch(answer, fine, bad, label, *keys):
     if value in fine:
         return FINE
     return Result([("", label)]) if value == bad else Result(unread=_why(answer))
+
+
+def _actions(answer):
+    enabled = _get(_shown(answer), "enabled")
+    if answer.code != 0 or not isinstance(enabled, bool):
+        return Result(unread=_why(answer))
+    return FINE if enabled else Result([("", "the default branch has workflow files, but GitHub Actions is off for this repository")])
 
 
 def _alerts(answer, listed):
@@ -367,6 +382,7 @@ def _webhook(item):
 
 
 JUDGES = {
+    "actions-disabled": ("actions/permissions", _actions),
     "workflow-token": (WORKFLOW, lambda answer: _switch(
         answer, ("read",), "write", "the token of a workflow can write unless the workflow says otherwise", "default_workflow_permissions")),
     "workflow-approval": (WORKFLOW, lambda answer: _switch(

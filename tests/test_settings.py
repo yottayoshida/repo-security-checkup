@@ -5,10 +5,10 @@ import sys
 import unittest
 
 from fake_github import (
-    ALERT_LIST, ALERTS, ALL, BRANCH, GOOD, HOOK, HOOKS, IMMUTABLE, KEYS, NO_ALERTS, NOT_ADMIN, NOT_FOUND, OFF, PEOPLE, POLICY, PROTECTION, READER, RELEASES, REPOSITORY,
+    ACTIONS, ALERT_LIST, ALERTS, ALL, BRANCH, GOOD, HOOK, HOOKS, IMMUTABLE, KEYS, NO_ALERTS, NOT_ADMIN, NOT_FOUND, OFF, PEOPLE, POLICY, PROTECTION, READER, RELEASES, REPOSITORY,
     RULE, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW, WRITER, GitHubTest, SettingsTest, policy, private, protected, rule,
 )
-from helpers import CHECKUP, random_text
+from helpers import CHECKUP, SAFE_WORKFLOW, random_text
 
 sys.path.insert(0, str(CHECKUP.parent))
 
@@ -28,7 +28,7 @@ class ASetting(SettingsTest):
             "force-push": "medium", "workflow-token": "medium", "workflow-approval": "low", "fork-approval": "low",
             "self-hosted-runners:6": "high", "secret-scanning": "medium", "push-protection": "medium",
             "dependabot-alerts": "medium", "private-reporting": "low", "security-policy": "low", "deploy-keys:8": "medium", "webhooks:9": "medium",
-            "no-review": "low", "replaceable-releases": "low",
+            "no-review": "low", "replaceable-releases": "low", "actions-disabled": "low",
         })
 
     def test_that_is_a_problem_has_a_link_to_the_page_where_it_can_be_changed(self):
@@ -37,7 +37,7 @@ class ASetting(SettingsTest):
             "force-push": "settings/branches", "workflow-token": "settings/actions", "workflow-approval": "settings/actions", "fork-approval": "settings/actions",
             "self-hosted-runners:6": "settings/actions/runners", "secret-scanning": "settings/security_analysis", "push-protection": "settings/security_analysis",
             "dependabot-alerts": "settings/security_analysis", "private-reporting": "settings/security_analysis", "security-policy": "security/policy",
-            "deploy-keys:8": "settings/keys", "webhooks:9": "settings/hooks/9", "no-review": "settings/branches", "replaceable-releases": "settings",
+            "deploy-keys:8": "settings/keys", "webhooks:9": "settings/hooks/9", "no-review": "settings/branches", "replaceable-releases": "settings", "actions-disabled": "settings/actions",
         })
 
     def test_is_not_checked_after_any_other_answer(self):
@@ -156,7 +156,7 @@ class SomebodyWhoIsNotAnAdmin(SettingsTest):
     def test_still_gets_every_setting_that_github_shows(self):
         seen = self.look(NOT_ADMIN)
         self.assertEqual((seen.problems, seen.unread), ({}, {
-            "workflow-token", "workflow-approval", "fork-approval", "self-hosted-runners", "secret-scanning", "push-protection", "deploy-keys", "webhooks", "replaceable-releases"}))
+            "actions-disabled", "workflow-token", "workflow-approval", "fork-approval", "self-hosted-runners", "secret-scanning", "push-protection", "deploy-keys", "webhooks", "replaceable-releases"}))
 
     def test_has_the_same_problems_as_an_admin(self):
         off = {RULE: rule(None), BRANCH: protected(False), ALERT_LIST: NO_ALERTS}
@@ -251,6 +251,40 @@ class AChangeWithoutAReview(SettingsTest):
 
     def test_cannot_be_stopped_in_a_private_repository_on_the_free_plan(self):
         self.assertEqual(self.state(UPGRADE, UPGRADE), "not here")
+
+
+class GitHubActions(SettingsTest):
+    def test_one_read_covers_every_workflow_even_in_a_private_repository(self):
+        files = ((".github/workflows/build.yml", "100644"), (".github/workflows/test.yaml", "100755"))
+        seen = self.look({"": private(), ACTIONS: OFF[ACTIONS]}, files=files)
+        self.assertEqual(set(seen.problems), {"actions-disabled"})
+        self.assertEqual([line for line in self.asked if line.endswith(ACTIONS)], [
+            "api --hostname github.com --include --method GET repos/Owner/project/actions/permissions",
+        ])
+
+    def test_other_files_do_not_trigger_a_read(self):
+        files = (
+            ("action.yml", "100644"), (".github/actions/build/action.yaml", "100644"), (".github/dependabot.yml", "100644"),
+            (".github/workflows/sub/ci.yml", "100644"), (".github/workflows/ci.yml.bak", "100644"),
+            (".github/workflows/link.yml", "120000"), (".github/workflows/module.yaml", "160000"),
+        )
+        seen = self.look({ACTIONS: OFF[ACTIONS]}, files=files)
+        self.assertEqual((seen.not_here, seen.unread, seen.problems), ({"actions-disabled"}, set(), {}))
+        self.assertFalse(any(line.endswith(ACTIONS) for line in self.asked))
+
+    def test_only_a_boolean_in_a_successful_response_answers_the_question(self):
+        for value in (None, 0, 1, "false", "true", [], {}):
+            self.assertEqual(self.state_of("actions-disabled", {ACTIONS: (200, {"enabled": value})}), "not checked", value)
+        for status in (202, 403, 404, 500):
+            self.assertEqual(self.state_of("actions-disabled", {ACTIONS: (status, {"enabled": False})}), "not checked", status)
+
+    def test_a_failed_gh_command_cannot_confirm_that_actions_is_off(self):
+        def failed(tool, args, **options):
+            result = self.gh(tool, args, **options)
+            return result._replace(code=1) if args[-1].endswith(ACTIONS) else result
+
+        seen = self.look({ACTIONS: OFF[ACTIONS]}, gh=failed)
+        self.assertEqual((seen.unread, seen.problems), ({"actions-disabled"}, {}))
 
 
 class AReleaseThatCanBeReplaced(SettingsTest):
@@ -396,7 +430,8 @@ class ACheckupOnGitHub(GitHubTest):
     def test_is_clear_when_every_setting_is_fine(self):
         report = self.checkup()
         self.assertEqual(report.verdict, "Clear", report.text)
-        self.assertIn("GitHub settings (gh 9.9.9): 14 of 14 settings checked", report.section("Checked"))
+        self.assertIn("GitHub settings (gh 9.9.9): 14 of 15 settings checked", report.section("Checked"))
+        self.assertIn("Not available: `actions-disabled` (the default branch has no workflow files)", report.section("Checked"))
         self.assertIn("covers only runners that are registered with this repository itself right now", report.section("Checked"))
 
     def test_only_reads_and_only_from_github(self):
@@ -443,9 +478,42 @@ class ACheckupOnGitHub(GitHubTest):
     def test_says_which_settings_the_repository_does_not_have(self):
         report = self.checkup({"": private(), PROTECTION: UPGRADE, RULES: UPGRADE})
         self.assertEqual(report.verdict, "Clear", report.text)
-        self.assertIn("5 of 14 settings checked", report.section("Checked"))
+        self.assertIn("5 of 15 settings checked", report.section("Checked"))
         self.assertIn("Not available: `fork-approval`, `self-hosted-runners`, `private-reporting`, `security-policy`, `replaceable-releases` (they only matter in a public repository", report.section("Checked"))
         self.assertIn("Not available: `force-push`, `no-review`, `secret-scanning`, `push-protection` (a private repository on this plan", report.section("Checked"))
+
+
+class ActionsOnTheDefaultBranch(GitHubTest):
+    def test_stays_open_until_github_confirms_that_actions_is_on(self):
+        path = ".github/workflows/ci.yaml"
+        self.publish({path: SAFE_WORKFLOW})
+        report = self.checkup({ACTIONS: OFF[ACTIONS]})
+        self.assertEqual(report.verdict, "Review", report.text)
+        self.assertIn("`actions-disabled`", report.section("New"))
+        mark = random_text(20)
+        report = self.checkup({ACTIONS: (403, {"message": mark})})
+        self.assertIn("`actions-disabled`", report.section("Not checked"))
+        self.assertIn("`actions-disabled`", report.section("Not rechecked"))
+        self.assertNotIn(mark, report.text + report.errors + report.saved)
+        self.publish(remove=[path])
+        self.write({path: SAFE_WORKFLOW})
+        report = self.checkup(GOOD)
+        self.assertIn("`actions-disabled`", report.section("Not rechecked"))
+        self.assertEqual(sum(line.endswith(ACTIONS) for line in self.asked()), 2)
+        self.publish({path: SAFE_WORKFLOW})
+        report = self.checkup()
+        self.assertIn("`actions-disabled`", report.section("No longer found"))
+        self.assertIn("15 of 15 settings checked", report.section("Checked"))
+        self.assertIn("whether a job ran or passed", report.section("Checked"))
+
+    def test_can_be_off_on_purpose(self):
+        self.publish({".github/workflows/ci.yml": SAFE_WORKFLOW, ignore_list.IGNORE_LIST: "actions-disabled\n"})
+        report = self.checkup({ACTIONS: OFF[ACTIONS]})
+        self.assertIn("`actions-disabled`", report.section("Newly suppressed"))
+        self.assertNotIn("`actions-disabled`", report.section("New"))
+        report = self.checkup({ACTIONS: NOT_FOUND})
+        self.assertIn("`actions-disabled`", report.section("Suppressed"))
+        self.assertIn("`actions-disabled`", report.section("Not checked"))
 
 
 class ASettingThatWasOff(GitHubTest):
