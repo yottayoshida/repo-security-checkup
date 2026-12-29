@@ -4,6 +4,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `no-review`: when two or more people can push, it is a problem that a change can get into the default branch without an approval.
+- `replaceable-releases`: in a public repository with releases, it is a problem that immutable releases are off.
+
+### Fixed
+
+- Without admin rights on the repository, `force-push` and `dependabot-alerts` were always listed as not checked, although GitHub shows both to people who can push.
+
 ## [0.2.0] - 2026-12-28
 
 The plugin now tells you when a version of your package was published that your repository does not know, and ten problems of 0.1.0 are fixed.

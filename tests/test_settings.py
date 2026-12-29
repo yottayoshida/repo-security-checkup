@@ -5,8 +5,8 @@ import sys
 import unittest
 
 from fake_github import (
-    ALL, GOOD, HOOK, HOOKS, KEYS, NOT_FOUND, OFF, POLICY, PROTECTION, READER, REPOSITORY, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW,
-    WRITER, GitHubTest, SettingsTest, policy, private,
+    ALERT_LIST, ALERTS, ALL, BRANCH, GOOD, HOOK, HOOKS, IMMUTABLE, KEYS, NO_ALERTS, NOT_ADMIN, NOT_FOUND, OFF, PEOPLE, POLICY, PROTECTION, READER, RELEASES, REPOSITORY,
+    RULE, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW, WRITER, GitHubTest, SettingsTest, policy, private, protected, rule,
 )
 from helpers import CHECKUP, random_text
 
@@ -28,6 +28,7 @@ class ASetting(SettingsTest):
             "force-push": "medium", "workflow-token": "medium", "workflow-approval": "low", "fork-approval": "low",
             "self-hosted-runners:6": "high", "secret-scanning": "medium", "push-protection": "medium",
             "dependabot-alerts": "medium", "private-reporting": "low", "security-policy": "low", "deploy-keys:8": "medium", "webhooks:9": "medium",
+            "no-review": "low", "replaceable-releases": "low",
         })
 
     def test_that_is_a_problem_has_a_link_to_the_page_where_it_can_be_changed(self):
@@ -36,7 +37,7 @@ class ASetting(SettingsTest):
             "force-push": "settings/branches", "workflow-token": "settings/actions", "workflow-approval": "settings/actions", "fork-approval": "settings/actions",
             "self-hosted-runners:6": "settings/actions/runners", "secret-scanning": "settings/security_analysis", "push-protection": "settings/security_analysis",
             "dependabot-alerts": "settings/security_analysis", "private-reporting": "settings/security_analysis", "security-policy": "security/policy",
-            "deploy-keys:8": "settings/keys", "webhooks:9": "settings/hooks/9",
+            "deploy-keys:8": "settings/keys", "webhooks:9": "settings/hooks/9", "no-review": "settings/branches", "replaceable-releases": "settings",
         })
 
     def test_is_not_checked_after_any_other_answer(self):
@@ -151,6 +152,126 @@ class ForcePushes(SettingsTest):
         self.assertIn("repos/Owner/project/rules/branches/a%2F..%2Fb%23%7Bbranch%7D?per_page=100", asked)
 
 
+class SomebodyWhoIsNotAnAdmin(SettingsTest):
+    def test_still_gets_every_setting_that_github_shows(self):
+        seen = self.look(NOT_ADMIN)
+        self.assertEqual((seen.problems, seen.unread), ({}, {
+            "workflow-token", "workflow-approval", "fork-approval", "self-hosted-runners", "secret-scanning", "push-protection", "deploy-keys", "webhooks", "replaceable-releases"}))
+
+    def test_has_the_same_problems_as_an_admin(self):
+        off = {RULE: rule(None), BRANCH: protected(False), ALERT_LIST: NO_ALERTS}
+        self.assertEqual(set(self.look({**NOT_ADMIN, **off}).problems), {"force-push", "dependabot-alerts", "no-review"})
+        self.assertIn("force-push", self.look({**NOT_ADMIN, RULE: rule({"allowsForcePushes": True, "requiredApprovingReviewCount": 1})}).problems)
+
+    def test_is_not_told_that_a_branch_has_no_protection_when_that_may_only_be_hidden(self):
+        hidden = [{"type": "FORBIDDEN"}]
+        for answers in (
+            {RULE: rule(None)}, {RULE: rule(None), BRANCH: NOT_FOUND}, {RULE: rule(None), BRANCH: (200, {})}, {RULE: rule(None, errors=hidden), BRANCH: protected(False)}, {RULE: NOT_FOUND, BRANCH: protected(False)},
+            {RULE: (200, {"data": {"repository": {"defaultBranchRef": None}}}), BRANCH: protected(False)}, {RULE: rule({}), BRANCH: protected(False)},
+            {RULE: rule({"allowsForcePushes": False, "requiredApprovingReviewCount": 1}, errors=hidden)},
+        ):
+            seen = self.look({**NOT_ADMIN, **answers})
+            self.assertEqual(({"force-push", "no-review"} - seen.unread, seen.problems), (set(), {}), answers)
+
+    def test_is_not_told_that_alerts_are_off_when_they_are_only_hidden(self):
+        for answer in (NOT_FOUND, (403, {"message": "You are not authorized to perform this operation."}), (0, ""), (200, {}), (200, 3), (404, NO_ALERTS[1])):
+            seen = self.look({**NOT_ADMIN, ALERT_LIST: answer})
+            self.assertIn("dependabot-alerts", seen.unread, answer)
+            self.assertEqual(seen.problems, {}, answer)
+
+    def test_gets_the_reason_that_fits(self):
+        limited = (200, {"data": None, "errors": [{"type": "RATE_LIMITED"}]})
+        for name, answers, reason in (
+            ("force-push", {RULE: (0, "")}, settings.NO_ANSWER), ("no-review", {RULE: (0, "")}, settings.NO_ANSWER), ("force-push", {RULE: limited}, settings.NO_ANSWER),
+            ("force-push", {RULE: rule(None), BRANCH: (0, "")}, settings.NO_ANSWER), ("force-push", {RULE: rule(None)}, settings.NOT_SHOWN), ("no-review", {RULE: rule(None, errors=[{"type": "FORBIDDEN"}])}, settings.NOT_SHOWN),
+            ("dependabot-alerts", {ALERT_LIST: (0, "")}, settings.NO_ANSWER), ("dependabot-alerts", {ALERT_LIST: NOT_FOUND}, settings.NOT_SHOWN),
+            ("no-review", {RULE: rule({"allowsForcePushes": False, "requiredApprovingReviewCount": 0}), PEOPLE: (0, "")}, settings.NO_ANSWER),
+        ):
+            self.assertEqual(self.look({**NOT_ADMIN, **answers}).units[name].reason, reason, (name, answers))
+
+    def test_is_not_held_to_a_rule_that_leaves_out_admins(self):
+        seen = self.look({**NOT_ADMIN, PROTECTION: (200, {"allow_force_pushes": {"enabled": False}, "enforce_admins": {"enabled": False}})})
+        self.assertNotIn("force-push", seen.unread | {place.split(":")[0] for place in seen.problems})
+
+    def test_hears_that_a_free_plan_has_no_rules_for_a_branch(self):
+        private_one = {**NOT_ADMIN[""][1], "visibility": "private"}
+        seen = self.look({**NOT_ADMIN, "": (200, private_one), RULES: UPGRADE, RULE: rule(None), BRANCH: protected(False)})
+        self.assertLessEqual({"force-push", "no-review"}, seen.not_here)
+
+
+class AnAdminWithATokenThatSeesLess(SettingsTest):
+    def test_is_not_told_that_force_pushes_are_stopped(self):
+        shown = {**NOT_ADMIN, "": (200, REPOSITORY), PROTECTION: (403, {"message": "Resource not accessible by personal access token"})}
+        seen = self.look(shown)
+        self.assertIn("force-push", seen.unread)
+        self.assertNotIn("force-push", self.look(NOT_ADMIN).unread)
+
+
+class AChangeWithoutAReview(SettingsTest):
+    def state(self, protection=UNPROTECTED, rules=(200, []), people=(200, {"people": 2})):
+        return self.state_of("no-review", {**GOOD, PROTECTION: protection, RULES: rules, PEOPLE: people})
+
+    def reviews(self, count):
+        return 200, {"allow_force_pushes": {"enabled": False}, "enforce_admins": {"enabled": True}, **({} if count is None else {"required_pull_request_reviews": {"required_approving_review_count": count}})}
+
+    def pull_request(self, *counts):
+        return 200, [{"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": count}} for count in counts]
+
+    def test_is_a_problem_when_nothing_asks_for_an_approval(self):
+        for protection in (UNPROTECTED, self.reviews(None), self.reviews(0)):
+            for rules in ((200, []), self.pull_request(0), (200, [{"type": "deletion"}])):
+                self.assertEqual(self.state(protection, rules), "problem", (protection, rules))
+
+    def test_is_fine_when_one_rule_asks_for_an_approval(self):
+        for protection, rules in ((self.reviews(1), (200, [])), (self.reviews(2), (500, "")), (UNPROTECTED, self.pull_request(0, 1)), (NOT_FOUND, self.pull_request(1))):
+            self.assertEqual(self.state(protection, rules, (500, "")), "fine", (protection, rules))
+
+    def test_is_fine_when_a_rule_asks_the_owners_of_a_file_or_a_team(self):
+        owners = 200, {"allow_force_pushes": {"enabled": False}, "enforce_admins": {"enabled": True}, "required_pull_request_reviews": {"required_approving_review_count": 0, "require_code_owner_reviews": True}}
+        self.assertEqual(self.state(owners), "fine")
+        for asks, state in (({"require_code_owner_review": True}, "fine"), ({"required_reviewers": [{"minimum_approvals": 1}]}, "fine"), ({"required_reviewers": [{"minimum_approvals": 0}]}, "problem"),
+                            ({"require_code_owner_review": False, "required_reviewers": []}, "problem")):
+            rules = 200, [{"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 0, **asks}}]
+            self.assertEqual(self.state(rules=rules), state, asks)
+        given = {"allowsForcePushes": False, "requiredApprovingReviewCount": 0}
+        for by_owners, state in ((True, "fine"), (False, "problem")):
+            self.assertEqual(self.state_of("no-review", {**NOT_ADMIN, RULE: rule({**given, "requiresCodeOwnerReviews": by_owners})}), state)
+
+    def test_is_fine_when_there_is_nobody_else_to_approve_it(self):
+        self.assertEqual(self.state(people=(200, {"people": 1})), "fine")
+        self.assertEqual(self.state(people=(200, {"people": 1}, AList.more)), "not checked")
+
+    def test_is_not_checked_when_a_part_of_the_answer_is_missing(self):
+        for protection in (NOT_FOUND, (200, {}), self.reviews("1"), self.reviews(True)):
+            self.assertEqual(self.state(protection), "not checked", protection)
+        for rules in (NOT_FOUND, (200, {}), (200, [{}]), self.pull_request(None), (200, [{"type": "pull_request"}]), (200, [], AList.more)):
+            self.assertEqual(self.state(rules=rules), "not checked", rules)
+        for people in (NOT_FOUND, (200, {}), (200, 2), (200, {"people": True}), (200, {"people": "2"}), (200, {"people": 0})):
+            self.assertEqual(self.state(people=people), "not checked", people)
+
+    def test_cannot_be_stopped_in_a_private_repository_on_the_free_plan(self):
+        self.assertEqual(self.state(UPGRADE, UPGRADE), "not here")
+
+
+class AReleaseThatCanBeReplaced(SettingsTest):
+    def state(self, setting, releases):
+        return self.state_of("replaceable-releases", {**GOOD, IMMUTABLE: setting, RELEASES: releases})
+
+    def test_is_a_problem_until_the_setting_is_on(self):
+        self.assertEqual(self.state((200, {"enabled": False}), (200, {"releases": 1})), "problem")
+        self.assertEqual(self.state((200, {"enabled": True}), (200, {"releases": 1})), "fine")
+
+    def test_does_not_exist_before_the_first_release(self):
+        self.assertEqual(self.state((200, {"enabled": False}), (200, {"releases": 0})), "fine")
+        self.assertEqual(self.state((200, {"enabled": False}), (200, {"releases": 0}, AList.more)), "not checked")
+
+    def test_is_not_checked_when_a_part_of_the_answer_is_missing(self):
+        for releases in (NOT_FOUND, (200, {}), (200, []), (0, "")):
+            self.assertEqual(self.state((200, {"enabled": False}), releases), "not checked", releases)
+        for setting in (NOT_FOUND, (0, ""), (500, ""), (200, {}), (200, {"enabled": None})):
+            self.assertEqual(self.state(setting, (200, {"releases": 1})), "not checked", setting)
+
+
 class TheSecurityPolicy(SettingsTest):
     def reason(self, answer):
         seen = self.look({POLICY: answer})
@@ -178,7 +299,7 @@ class ASettingThatDependsOnTheRepository(SettingsTest):
         for visibility in ("private", "internal"):
             seen = self.look({**OFF, "": private(visibility=visibility)})
             self.assertEqual(seen.not_here - {"secret-scanning", "push-protection"}, set(settings.ONLY_IF_PUBLIC))
-            self.assertNotIn("graphql", " ".join(self.asked))
+            self.assertNotIn("isSecurityPolicyEnabled", " ".join(self.asked))
         self.assertIn("fork-approval", self.look({**OFF, "": private(visibility=None)}).unread)
 
     def test_is_not_available_only_when_this_sign_in_could_have_seen_it(self):
@@ -275,7 +396,7 @@ class ACheckupOnGitHub(GitHubTest):
     def test_is_clear_when_every_setting_is_fine(self):
         report = self.checkup()
         self.assertEqual(report.verdict, "Clear", report.text)
-        self.assertIn("GitHub settings (gh 9.9.9): 12 of 12 settings checked", report.section("Checked"))
+        self.assertIn("GitHub settings (gh 9.9.9): 14 of 14 settings checked", report.section("Checked"))
         self.assertIn("covers only runners that are registered with this repository itself right now", report.section("Checked"))
 
     def test_only_reads_and_only_from_github(self):
@@ -287,8 +408,15 @@ class ACheckupOnGitHub(GitHubTest):
             "-f owner=Owner -f name=project graphql",
         ])
         for line in set(self.asked()) - set(policies):
-            self.assertRegex(line, r"^api --hostname github\.com --include --method GET repos/Owner/project\b")
+            self.assertRegex(line, r"^api --hostname github\.com --include --method GET (--jq \{.*\} )?repos/Owner/project\b")
         self.assertEqual(set((self.github / "telemetry").read_text("utf-8").split()), {"telemetry:false"})
+
+    def test_never_takes_a_name_or_an_alert_out_of_a_list_of_which_only_the_number_matters(self):
+        self.checkup({**GOOD, ALERTS: NOT_FOUND, ALERT_LIST: (200, {"alerts": 1})})
+        asked = {line.split("project/")[1]: line for line in self.asked() if "--jq" in line}
+        self.assertEqual({path: re.search(r"--jq (\{.*\})", line).group(1) for path, line in asked.items()}, {
+            ALERT_LIST: "{alerts: length}", PEOPLE: '{people: [.[] | select(.type == "User")] | length}', RELEASES: "{releases: [.[] | select(.draft | not)] | length}",
+        })
 
     def test_never_shows_or_saves_what_a_key_or_an_address_holds(self):
         mark = random_text(20)
@@ -302,8 +430,8 @@ class ACheckupOnGitHub(GitHubTest):
         report = self.checkup({**dict.fromkeys(GOOD, (500, "")), "": GOOD[""], KEYS: (200, keys)})
         self.assertEqual(len(set(re.findall(r"`deploy-keys:\d+`", report.section("New")))), 30)
         rows = report.section("Not checked").strip().splitlines()
-        self.assertEqual((len(rows), len(re.findall(r"`[a-z-]+`", rows[0]))), (1, 9), rows)
-        self.assertIn("9 not checked", report.text)
+        self.assertEqual((len(rows), len(re.findall(r"`[a-z-]+`", rows[0]))), (1, 11), rows)
+        self.assertIn("11 not checked", report.text)
 
     def test_asks_about_the_repository_by_the_name_that_it_has_now(self):
         renamed = {**REPOSITORY, "full_name": "Owner/renamed"}
@@ -315,9 +443,9 @@ class ACheckupOnGitHub(GitHubTest):
     def test_says_which_settings_the_repository_does_not_have(self):
         report = self.checkup({"": private(), PROTECTION: UPGRADE, RULES: UPGRADE})
         self.assertEqual(report.verdict, "Clear", report.text)
-        self.assertIn("5 of 12 settings checked", report.section("Checked"))
-        self.assertIn("Not available: `fork-approval`, `self-hosted-runners`, `private-reporting`, `security-policy` (they only matter in a public repository", report.section("Checked"))
-        self.assertIn("Not available: `force-push`, `secret-scanning`, `push-protection` (a private repository on this plan", report.section("Checked"))
+        self.assertIn("5 of 14 settings checked", report.section("Checked"))
+        self.assertIn("Not available: `fork-approval`, `self-hosted-runners`, `private-reporting`, `security-policy`, `replaceable-releases` (they only matter in a public repository", report.section("Checked"))
+        self.assertIn("Not available: `force-push`, `no-review`, `secret-scanning`, `push-protection` (a private repository on this plan", report.section("Checked"))
 
 
 class ASettingThatWasOff(GitHubTest):

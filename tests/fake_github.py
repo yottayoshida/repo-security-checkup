@@ -18,6 +18,9 @@ PROTECTION, RULES = "branches/main/protection", "rules/branches/main?per_page=10
 WORKFLOW, FORKS = "actions/permissions/workflow", "actions/permissions/fork-pr-contributor-approval"
 RUNNERS, ALERTS, REPORTING = "actions/runners?per_page=100", "vulnerability-alerts", "private-vulnerability-reporting"
 KEYS, HOOKS, POLICY = "keys?per_page=100", "hooks?per_page=100", "graphql"
+BRANCH, RULE = "branches/main", "graphql-rule"
+ALERT_LIST, PEOPLE = "dependabot/alerts?per_page=1", "collaborators?permission=push&per_page=100"
+RELEASES, IMMUTABLE = "releases?per_page=30", "immutable-releases"
 SCANNING = {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}
 REPOSITORY = {
     "id": 42, "full_name": "Owner/project", "default_branch": "main", "visibility": "public", "archived": False,
@@ -29,10 +32,20 @@ HOOK = {"id": 9, "active": True, "config": {"url": "https://example.com/hook", "
 NOT_FOUND = (404, {"message": "Not Found"})
 UNPROTECTED = (404, {"message": "Branch not protected"})
 UPGRADE = (403, {"message": "Upgrade to GitHub Pro or make this repository public to enable this feature."})
+NO_ALERTS = (403, {"message": "Dependabot alerts are disabled for this repository."})
 
 
 def policy(value, **beside):
     return 200, {"data": {"repository": {"isSecurityPolicyEnabled": value}}, **beside}
+
+
+def rule(value, **beside):
+    value = value and {"requiresCodeOwnerReviews": False, **value}
+    return 200, {"data": {"repository": {"defaultBranchRef": {"refUpdateRule": value}}}, **beside}
+
+
+def protected(classic):
+    return 200, {"name": "main", "protected": True, "protection": {"enabled": classic}}
 
 
 GOOD = {
@@ -47,6 +60,9 @@ GOOD = {
     KEYS: (200, [READER]),
     HOOKS: (200, [HOOK]),
     POLICY: policy(True),
+    PEOPLE: (200, {"people": 1}),
+    RELEASES: (200, {"releases": 1}),
+    IMMUTABLE: (200, {"enabled": True, "enforced_by_owner": False}),
 }
 OFF = {
     "": (200, {**REPOSITORY, "security_and_analysis": {name: {"status": "disabled"} for name in SCANNING}}),
@@ -59,6 +75,13 @@ OFF = {
     KEYS: (200, [READER, WRITER]),
     HOOKS: (200, [{**HOOK, "config": {**HOOK["config"], "insecure_ssl": "1"}}]),
     POLICY: policy(False),
+    PEOPLE: (200, {"people": 2}),
+    IMMUTABLE: (200, {"enabled": False, "enforced_by_owner": False}),
+}
+NOT_ADMIN = {
+    "": (200, {**{key: value for key, value in REPOSITORY.items() if key != "security_and_analysis"}, "permissions": {"admin": False, "push": True}}),
+    **dict.fromkeys((PROTECTION, WORKFLOW, FORKS, RUNNERS, ALERTS, KEYS, HOOKS, IMMUTABLE), NOT_FOUND),
+    BRANCH: protected(True), RULE: rule({"allowsForcePushes": False, "requiredApprovingReviewCount": 1}), ALERT_LIST: (200, {"alerts": 0}), PEOPLE: (200, {"people": 2}),
 }
 ALL = set(settings.SETTINGS)
 GH = """\
@@ -69,6 +92,7 @@ echo "telemetry:$GH_TELEMETRY" >> "{folder}/telemetry"
 for last; do case "$last" in owner=*) owner=${{last#owner=}} ;; name=*) name=${{last#name=}} ;; esac; done
 echo "$*" >> "{folder}/asked"
 [ "$last" = graphql ] && last="repos/$owner/$name/graphql"
+case "$*" in *refUpdateRule*) last="$last-rule" ;; esac
 answer="{folder}/$last.answer"
 [ -e "$answer" ] || exit 1
 cat "$answer"
@@ -94,7 +118,7 @@ class SettingsTest(unittest.TestCase):
     def gh(self, tool, args, **options):
         self.asked.append(" ".join(args))
         given = dict(arg.split("=", 1) for flag, arg in zip(args, args[1:]) if flag == "-f")
-        name, path = ("{owner}/{name}".format(**given), POLICY) if args[-1] == POLICY else re.fullmatch(r"repos/([^/]+/[^/]+)/?(.*)", args[-1]).groups()
+        name, path = ("{owner}/{name}".format(**given), RULE if "refUpdateRule" in given["query"] else POLICY) if args[-1] == POLICY else re.fullmatch(r"repos/([^/]+/[^/]+)/?(.*)", args[-1]).groups()
         answer = self.answers.get(path, NOT_FOUND) if name == "Owner/project" else NOT_FOUND
         return tools.Result(int(answer[0] // 100 != 2), response(*answer), "")
 
@@ -109,6 +133,10 @@ class SettingsTest(unittest.TestCase):
             unread={name for name, unit in named.items() if not unit.checked},
             not_here={name for name, unit in named.items() if unit.not_here},
         )
+
+    def state_of(self, name, answers):
+        seen = self.look(answers)
+        return next((state for state, names in (("problem", seen.problems), ("not checked", seen.unread), ("not here", seen.not_here)) if name in names), "fine")
 
 
 class GitHubTest(CheckupTest):
