@@ -67,6 +67,7 @@ To see the last result again, use `/repo-security-checkup --last`. The [saved su
 | [Contact exports](docs/coverage.md#contact-exports) | CSV and TSV files with possible email addresses or phone numbers on the default branch | the plugin itself, locally |
 | Published packages | Keys and private files in the latest version on npm, crates.io and PyPI, and, except on PyPI, new publishers and versions without a tag or commit, if the repository is public on GitHub | gitleaks and the plugin itself |
 | Changelogs and advisories | Fixes for a vulnerability that are in no release yet, advisories that are still a draft, private reports that nobody answered | the plugin itself and gh |
+| Open issues | In a public repository, text that tells everybody about a hole, and not that a release with the fix is out | Claude reads it, and the plugin keeps the list of what was read |
 | GitHub settings | Protections that are off, workflows in a repository with Actions disabled, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |
 
 It checks what is on the remote, not unpushed changes. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. A full checkup saves the result in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).

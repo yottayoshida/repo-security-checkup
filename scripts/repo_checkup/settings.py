@@ -183,13 +183,19 @@ def _results(answer, source, has_workflows):
 
 def _ask(name, path=""):
     if path in QUESTIONS:
-        owner, short = name.split("/")
-        query = f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{path}}}}}"
-        # Never use `-F` here: gh would send a name such as `2048` as a number, and GitHub refuses that.
-        question = ["-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={short}", "graphql"]
-    else:
-        question = ["--method", "GET", *(["--jq", ONLY[path]] if path in ONLY else []), f"repos/{name}/{path}".rstrip("/")]
-    done = tools.run(TOOL, ["api", "--hostname", "github.com", "--include", *question], timeout=30, pass_env=tools.GH_ENV)
+        return ask_graphql(name, f"query($owner:String!,$name:String!){{repository(owner:$owner,name:$name){{{path}}}}}")
+    return _gh(["--method", "GET", *(["--jq", ONLY[path]] if path in ONLY else []), f"repos/{name}/{path}".rstrip("/")])
+
+
+def ask_graphql(name, query, seconds=30, **more):
+    owner, short = name.split("/")
+    values = {"query": query, "owner": owner, "name": short, **more}
+    # Never use `-F` here: gh would send a name such as `2048` as a number, and GitHub refuses that.
+    return _gh([word for key, value in values.items() for word in ("-f", f"{key}={value}")] + ["graphql"], seconds)
+
+
+def _gh(question, seconds=30):
+    done = tools.run(TOOL, ["api", "--hostname", "github.com", "--include", *question], timeout=seconds, pass_env=tools.GH_ENV)
     head, _, body = done.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
     status = re.match(rb"HTTP/\S+ (\d{3})\b", head)
     try:

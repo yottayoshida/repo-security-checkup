@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from fake_github import (
-    ACTIONS, ALERT_LIST, ALERTS, ALL, BRANCH, DRAFTS, GOOD, HOOK, HOOKS, IMMUTABLE, KEYS, NO_ALERTS, NOT_ADMIN, NOT_FOUND, OFF, PEOPLE, POLICY, PROTECTION, READER, RELEASES, REPORTS,
+    ACTIONS, ALERT_LIST, ALERTS, ALL, BRANCH, DRAFTS, GOOD, HOOK, HOOKS, IMMUTABLE, ISSUES, KEYS, NO_ALERTS, NOT_ADMIN, NOT_FOUND, OFF, PEOPLE, POLICY, PROTECTION, READER, RELEASES, REPORTS,
     REPOSITORY, RULE, RULES, RUNNERS, SCANNING, UNPROTECTED, UPGRADE, WORKFLOW, WRITER, GitHubTest, SettingsTest, policy, private, protected, rule,
 )
 from helpers import CHECKUP, SAFE_WORKFLOW, random_text
@@ -442,12 +442,15 @@ class ACheckupOnGitHub(GitHubTest):
     def test_only_reads_and_only_from_github(self):
         self.checkup(OFF)
         self.assertGreater(len(self.asked()), 8)
-        policies = [line for line in self.asked() if line.endswith("graphql")]
-        self.assertEqual(policies, [
+        queries = [line for line in self.asked() if line.endswith("graphql")]
+        self.assertEqual(len(queries), 2)
+        self.assertIn(
             "api --hostname github.com --include -f query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){isSecurityPolicyEnabled}} "
-            "-f owner=Owner -f name=project graphql",
-        ])
-        for line in set(self.asked()) - set(policies):
+            "-f owner=Owner -f name=project graphql", queries,
+        )
+        for line in queries:
+            self.assertRegex(line, r"^api --hostname github\.com --include -f query=query\(.* -f owner=Owner -f name=project graphql$")
+        for line in set(self.asked()) - set(queries):
             self.assertRegex(line, r"^api --hostname github\.com --include --method GET (--jq [\[{].*[\]}] )?repos/Owner/project\b")
         self.assertEqual(set((self.github / "telemetry").read_text("utf-8").split()), {"telemetry:false"})
 
@@ -468,7 +471,7 @@ class ACheckupOnGitHub(GitHubTest):
 
     def test_names_every_key_and_every_setting_that_was_not_checked(self):
         keys = [{**WRITER, "id": number} for number in range(100, 130)]
-        report = self.checkup({**dict.fromkeys(GOOD, (500, "")), "": GOOD[""], KEYS: (200, keys)})
+        report = self.checkup({**dict.fromkeys(GOOD, (500, "")), "": GOOD[""], KEYS: (200, keys), ISSUES: GOOD[ISSUES]})
         self.assertEqual(len(set(re.findall(r"`deploy-keys:\d+`", report.section("New")))), 30)
         rows = report.section("Not checked").strip().splitlines()
         self.assertEqual((len(rows), len(re.findall(r"`[a-z-]+`", rows[0]))), (1, 13), rows)

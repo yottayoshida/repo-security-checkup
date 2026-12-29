@@ -18,7 +18,7 @@ PROTECTION, RULES = "branches/main/protection", "rules/branches/main?per_page=10
 WORKFLOW, FORKS = "actions/permissions/workflow", "actions/permissions/fork-pr-contributor-approval"
 ACTIONS = "actions/permissions"
 RUNNERS, ALERTS, REPORTING = "actions/runners?per_page=100", "vulnerability-alerts", "private-vulnerability-reporting"
-KEYS, HOOKS, POLICY = "keys?per_page=100", "hooks?per_page=100", "graphql"
+KEYS, HOOKS, POLICY, ISSUES = "keys?per_page=100", "hooks?per_page=100", "graphql", "graphql-issues"
 BRANCH, RULE = "branches/main", "graphql-rule"
 ALERT_LIST, PEOPLE = "dependabot/alerts?per_page=1", "collaborators?permission=push&per_page=100"
 RELEASES, IMMUTABLE = "releases?per_page=30", "immutable-releases"
@@ -47,6 +47,11 @@ def rule(value, **beside):
     return 200, {"data": {"repository": {"defaultBranchRef": {"refUpdateRule": value}}}, **beside}
 
 
+def open_issues(*issues, more=False, visibility="PUBLIC", **beside):
+    page = {"pageInfo": {"hasNextPage": more, "endCursor": f"after-{len(issues)}" if issues else None}, "nodes": list(issues)}
+    return 200, {"data": {"repository": {"visibility": visibility, "nameWithOwner": "Owner/project", "issues": page}}, **beside}
+
+
 def protected(classic):
     return 200, {"name": "main", "protected": True, "protection": {"enabled": classic}}
 
@@ -64,6 +69,7 @@ GOOD = {
     KEYS: (200, [READER]),
     HOOKS: (200, [HOOK]),
     POLICY: policy(True),
+    ISSUES: open_issues(),
     PEOPLE: (200, {"people": 1}),
     RELEASES: (200, {"releases": 1}),
     IMMUTABLE: (200, {"enabled": True, "enforced_by_owner": False}),
@@ -99,7 +105,7 @@ echo "telemetry:$GH_TELEMETRY" >> "{folder}/telemetry"
 for last; do case "$last" in owner=*) owner=${{last#owner=}} ;; name=*) name=${{last#name=}} ;; esac; done
 echo "$*" >> "{folder}/asked"
 [ "$last" = graphql ] && last="repos/$owner/$name/graphql"
-case "$*" in *refUpdateRule*) last="$last-rule" ;; esac
+case "$*" in *refUpdateRule*) last="$last-rule" ;; *states:OPEN*) last="$last-issues" ;; esac
 answer="{folder}/$last.answer"
 [ -e "$answer" ] || exit 1
 cat "$answer"

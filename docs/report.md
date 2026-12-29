@@ -4,7 +4,7 @@
 
 Run `/repo-security-checkup --preview` in Claude Code. You can add a folder after `--preview`. From the plugin checkout, run `python3 -I scripts/checkup.py --preview --repo <path>`. You cannot combine `--preview` with `--last`.
 
-A preview runs the usual checks once and can [contact the same services](data.md#what-leaves-your-computer). It shows the commit, result, and changes since the last saved checkup. You get counts by check, including suppressed problems and gaps. The total can stay the same when one problem is new and another is no longer found.
+A preview runs the usual checks once and can [contact the same services](data.md#what-leaves-your-computer). It shows the commit, result, and changes since the last saved checkup. You get counts by check, including suppressed problems and gaps. Claude does not read [open issues](coverage.md#open-issues) for a preview, so those that are new or changed count as not checked. The total can stay the same when one problem is new and another is no longer found.
 
 When the checked branch of a GitHub repository has workflows, the preview shows whether GitHub Actions is on or off for the repository. Unknown means the check could not verify the setting.
 
@@ -39,13 +39,13 @@ The line next to the result counts what is open, what was not checked, what was 
 |---|---|
 | New | Not in the last checkup |
 | Still open | Also in the last checkup, including problems that moved to another file |
-| Not rechecked | Found earlier, but this run could not confirm that it is fixed. It stays open. A key can also be listed here because its commit is no longer on any branch or tag, and a setting because the repository no longer has it, for example since it was made private |
-| File gone | Found earlier in a file that is no longer among the files the plugin checks. It stays open, because the file may only have been renamed. A setting is listed here when the remote now names another repository |
-| No longer found | Found earlier; this run looked at the same file, commit, setting or package again and did not find it. For a key in the history this only means that the tools changed, because a commit never changes. For a key in a published package it means that the registry no longer has that version |
+| Not rechecked | Found earlier, but this run could not confirm that it is fixed. It stays open. A key can also be listed here because its commit is no longer on any branch or tag, a setting because the repository no longer has it, for example since it was made private, and an open issue because its text changed and nobody has read it since |
+| File gone | Found earlier in a file that is no longer among the files the plugin checks. It stays open, because the file may only have been renamed. A setting or an open issue is listed here when the remote now names another repository |
+| No longer found | Found earlier; this run looked at the same file, commit, setting or package again and did not find it. For a key in the history this only means that the tools changed, because a commit never changes. For a key in a published package it means that the registry no longer has that version. For an open issue it can also mean that somebody closed it, which does not fix anything |
 | Newly suppressed | Hidden by your own settings, lists or comments for osv-scanner, zizmor, gitleaks or this plugin, and not listed as suppressed before |
 | Suppressed | Hidden the same way, and already listed as suppressed in the last checkup |
-| Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, the packages that could not be opened or asked about, and CISA's list when it could not be used |
-| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, everyone who had published your packages at the first checkup that could read it, the date of CISA's list and how many problems are on it, and the version of the tool behind each check. `nothing to check` means that there was nothing for that check to look at: no such file or package, for **Used in attacks** no known problem in a dependency, and for **GitHub settings** no remote on GitHub. It does not say whether the tool is installed |
+| Not checked | Files that could not be checked, or only in part, with the reason. Also the git history, when not all of it could be read, the settings that GitHub did not show, the packages that could not be opened or asked about, the open issues that nobody has read, and CISA's list when it could not be used |
+| Checked | The files that were fully checked, the number of commits that were read, the settings that were read, those that this repository does not have, the packages that were opened, those that were left out and why, the packages that could already run an install script at the first checkup, everyone who had published your packages at the first checkup that could read it, the date of CISA's list and how many problems are on it, the open issues in which no hole was seen, and the version of the tool behind each check. `nothing to check` means that there was nothing for that check to look at: no such file or package, for **Used in attacks** no known problem in a dependency, and for **GitHub settings** and **Open issues** no remote on GitHub. It does not say whether the tool is installed |
 | Never checked by this plugin | What no checkup looks at, whatever the repository holds. **Clear** says nothing about these |
 
 One line can hold several problems of the same package or workflow. It starts with the worst rating, and when the ratings differ, each problem has its own. Some kinds of problems can come in large numbers, such as `removed-version` and `stray-file`. The first ones have a line each, and the rest share one. That line gives what you would put on the ignore list, up to about 10,000 characters, and counts what is left. Once these are on the list, the next report gives more. The rest is only counted in **No longer found** and **Suppressed**, and everywhere for guesses of [`generic-api-key`](#when-a-key-was-found).
@@ -148,6 +148,15 @@ A version that you removed from npm yourself is reported too, unless the plugin 
 
 When `new-publisher` is **No longer found**, the registry has no version by that account any more. It can still be an owner of the package.
 
+## When an open issue tells about a hole
+
+A `public-hole` is an issue from which everybody can learn that a protection of your project does not work in some case ([how it is found](coverage.md#open-issues)).
+
+1. **Fix it and release the version** before other work. Until then your users cannot do anything, and attackers can.
+2. **Closing, editing or deleting the issue does not take it back.** People may have got it by mail or copied it. Closing it only takes it out of this report.
+3. **Then say in the issue which version has the fix.** With a [security advisory](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/about-repository-security-advisories), the tools of your users find out too.
+4. **For the next one**, use a draft of an advisory instead of an issue, and switch on private vulnerability reporting, so that others can do the same.
+
 ## Living with a problem
 
 For a dependency or a workflow, use the settings of the tool that found it, with a written reason: `osv-scanner.toml` beside the lockfile ([format](https://google.github.io/osv-scanner/configuration/)), or `zizmor.yml` or a `# zizmor: ignore[rule]` comment ([format](https://docs.zizmor.sh/usage/#ignoring-results)). The problem then moves to **Newly suppressed**, and from the next checkup on to **Suppressed**. It is still counted, and it no longer affects the result.
@@ -160,6 +169,8 @@ deploy-keys:123456  # the robot that publishes the website
 ```
 
 Deploy keys, webhooks and self-hosted runners need their number, so that one that is added later is not hidden with them. The number hides that key, webhook or runner whatever becomes of it, so look at it again when you change it. `force-push:bypass` accepts only that you can skip the rule yourself: if the rule itself disappears, that is a new problem. Under **Checked** you see how many lines were not used, and which ones hide nothing any more. The list hides problems only: a setting that could not be read is still listed as not checked. In a public repository everyone can read this file, and so which settings are off. For that reason `unpublished-advisory` and `unanswered-report` cannot be put there.
+
+For an open issue, copy its line, such as `public-hole:12:1a2b3c`, into the same file. When the text of the issue changes, so do the last six characters, and it comes up again. They can also differ between two people, when GitHub does not show both of them [the same maintainers](coverage.md#open-issues).
 
 For a published package, copy the line from the report into the same file:
 
