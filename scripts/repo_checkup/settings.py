@@ -118,6 +118,17 @@ def row(group):
     return f"`{group[0].place}`: {group[0].label}"
 
 
+def actions_status(units, current_findings):
+    switch = next((u for u in units if u.check == CHECK and u.shown == "actions-disabled"), None)
+    if switch is None:
+        return ""
+    if switch.not_here:
+        return "not checked (no workflow files)"
+    if not switch.checked:
+        return "unknown"
+    return "off" if any(f.check == CHECK and f.unit == switch.name for f in current_findings) else "on"
+
+
 def _repository(source):
     if not source.github:
         return None, NOT_GITHUB
