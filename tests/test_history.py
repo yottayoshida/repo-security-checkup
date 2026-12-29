@@ -7,12 +7,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from helpers import CHECKUP, CheckupTest, npm_lock, random_text
 
 sys.path.insert(0, str(CHECKUP.parent))
-from repo_checkup import history, tools
+from repo_checkup import history, report, tools
+from repo_checkup.gitleaks import GUESS, NAME_HIDDEN, Hit
+from repo_checkup.model import Finding, Unit
 from repo_checkup.source import Source, locate
 
 FINGERPRINT = r"[0-9a-f]{40}:[^`]+:\d+"
@@ -371,14 +374,61 @@ class TheKeyItself(CheckupTest):
         self.assertIn(commit, self.check().section("Newly suppressed"))
 
 
+class Guesses(unittest.TestCase):
+    def rows(self, *options, **files):
+        hits = [Hit("0" * 40, name, GUESS, line, line) for name, number in files.items() for line in range(1, number + 1)]
+        hits += [Hit("0" * 40, "z", "github-pat", 1, 1)]
+        findings = history._findings(Unit("secrets", "secrets", "git history"), hits, hits, {name for name in files if name.startswith("secret")})
+        dates, brief = options or (False, False)
+        for finding in findings:
+            finding.first_seen = "2026-01-01"
+        return report._section("New", findings, {"secrets": history}, dates, "", "", brief)[3:]
+
+    def test_start_with_the_file_that_has_the_most_lines_with_one(self):
+        for options in ((False, False), (True, False), (False, True)):
+            rows = self.rows(*options, a=1, d=2, c=2, b=2496)
+            self.assertIn("`github-pat`", rows[0])
+            self.assertEqual([re.search(r": (\d+ lines?): `0{40}:(\w)", row).groups() for row in rows[1:]], [("2496 lines", "b"), ("2 lines", "c"), ("2 lines", "d"), ("1 line", "a")])
+            self.assertIn(" and 2491 more", rows[1])
+
+    def test_keep_the_file_with_the_most_of_them_in_sight_among_many(self):
+        rows = self.rows(**{f"a{number:02}": 1 for number in range(30)}, z=9)
+        self.assertRegex(rows[1], r": 9 lines: `0{40}:z:")
+        self.assertIn("`generic-api-key`: 11 more in 11 other places", rows[-1])
+
+    def test_that_begin_on_one_line_count_as_one_line(self):
+        hits = [Hit("0" * 40, "a", GUESS, 1, last) for last in (1, 2, 3)] + [Hit("0" * 40, "b", GUESS, line, line) for line in (1, 2)]
+        findings = history._findings(Unit("secrets", "secrets", "git history"), hits, hits, set())
+        rows = report._section("New", findings, {"secrets": history}, False, "", "", False)[3:]
+        self.assertEqual([re.search(r": (\d+ lines?): (.*)", row).groups() for row in rows], [
+            ("2 lines", f"`{'0' * 40}:b:generic-api-key:1`, `{'0' * 40}:b:generic-api-key:2`"), ("1 line", f"`{'0' * 40}:a:generic-api-key:1`")])
+
+    def test_do_not_start_with_files_whose_names_are_hidden(self):
+        rows = self.rows(secret1=5, secret2=5, a=6, b=1)
+        self.assertEqual([re.search(r"`0{40}:([^:]*)", row).group(1) for row in rows[1:]], ["a", "b", NAME_HIDDEN])
+
+    def test_in_files_whose_names_are_hidden_always_have_a_line(self):
+        rows = self.rows(**{f"a{number:02}": 1 for number in range(30)}, secret1=5, secret2=5)
+        self.assertIn(f": 10 lines: `{'0' * 40}:{NAME_HIDDEN}:", rows[-2])
+        self.assertIn("`generic-api-key`: 10 more in 10 other places", rows[-1])
+
+    def test_do_not_change_the_order_of_what_other_checks_found(self):
+        check = SimpleNamespace(CHECK="other", row=lambda group: f"{group[0].place} {len(group)}", same_row=lambda finding: finding.place)
+        findings = [Finding(check="other", unit="u", part="", severity=severity, subject="x", label="", place=place, keys=[f"{place}{number}"])
+                    for severity, place, times in (("low", "a", 9), ("high", "c", 1), ("high", "b", 1), ("high", "d", 5)) for number in range(times)]
+        rows = report._section("New", findings, {"other": check}, False, "", "", False)[3:]
+        self.assertEqual(rows, ["- **high** b 1", "- **high** c 1", "- **high** d 5", "- **low** a 9"])
+
+
 class ManyFindings(CheckupTest):
     def test_are_listed_one_by_one_only_when_they_are_certain(self):
         guess = [f'api_key = "{random_text(32)}"' for _ in range(7)]
-        self.publish({"keys.txt": "\n".join(key() for _ in range(7)), "golden.txt": "\n".join(guess), "few.txt": guess[0]})
+        self.publish({"keys.txt": "\n".join(key() for _ in range(7)), "golden.txt": "\n".join(guess), "few.txt": guess[0], "split.txt": f'a_key="{random_text(32)}", b_key="\n{random_text(32)}"\n'})
         new = self.check().section("New")
         self.assertEqual(len(re.findall(r"^- \*\*high\*\* `github-pat`: `[0-9a-f]{40}:keys\.txt:", new, re.M)), 7)
-        self.assertRegex(new, r"(?m)^- \*\*unknown\*\* `generic-api-key`: `[0-9a-f]{40}:golden\.txt:.*, .* and [12] more$")
-        self.assertRegex(new, r"- \*\*unknown\*\* `generic-api-key`: `[0-9a-f]{40}:few\.txt:")
+        self.assertRegex(new, r"(?m)^- \*\*unknown\*\* `generic-api-key`: [67] lines: `[0-9a-f]{40}:golden\.txt:.*, .* and [12] more$")
+        self.assertRegex(new, r"- \*\*unknown\*\* `generic-api-key`: 1 line: `[0-9a-f]{40}:few\.txt:")
+        self.assertRegex(new, r"(?m)^- \*\*unknown\*\* `generic-api-key`: 1 line: `[0-9a-f]{40}:split\.txt:generic-api-key:1`$")
 
     def test_that_may_be_wrong_do_not_push_the_others_down(self):
         self.publish({"package-lock.json": npm_lock(), "plain.txt": key(), **{f"{n}.txt": f'api_key = "{random_text(32)}"' for n in range(26)}})

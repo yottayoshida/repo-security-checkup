@@ -91,7 +91,7 @@ A key in the history cannot be fixed by deleting it: everyone who has the histor
 
 Do not do it in the other order: in a public repository, that list shows where the keys are.
 
-The rule `generic-api-key` only guesses, so it can find thousands of places. The report gives five of them for each file, and counts those after the first 20 files. Look at them first. When they are not keys, exclude the folder instead, as described below.
+The rule `generic-api-key` only guesses, so it can find thousands of places. Guesses of `generic-api-key` start with the file that has the most lines with one, and the report says for each file how many lines that is. It names up to five of them, and those after the first 20 files are only counted. The same line in two commits counts twice. Files whose names are hidden are listed together after the first 20 files, however many lines they have, and files are listed as one when their names differ only after the first 159 characters, or only in characters that the report shows as `?`. Look at the places first. When they are not keys, exclude the folder instead, as described below.
 
 If the report hides the file name because it looks like a key itself, or shows `?` or `…` for a part of it, the line does not work. Then exclude the commit in `.gitleaks.toml` instead, with `commits` under `[[allowlists]]`.
 
