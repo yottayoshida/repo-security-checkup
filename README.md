@@ -60,6 +60,7 @@ The first checkup downloads up to a few hundred megabytes of vulnerability lists
 | Files for AI coding tools | Hooks and MCP servers that run a download or an unpinned package, permission to run any command, hidden text | the plugin itself |
 | Git history | Keys and tokens on every branch and tag, also those removed later | [gitleaks](https://github.com/gitleaks/gitleaks) |
 | Published packages | Keys and private files in the latest version on npm, crates.io and PyPI, and, except on PyPI, new publishers and versions without a tag or commit, if the repository is public on GitHub | gitleaks and the plugin itself |
+| Changelogs and advisories | Fixes for a vulnerability that are in no release yet, advisories that are still a draft, private reports that nobody answered | the plugin itself and gh |
 | GitHub settings | Protections that are off, deploy keys that can write, unsafe webhooks. GitHub shows most of these only to an admin | [gh](https://cli.github.com) |
 
 It checks what is on the remote, not unpushed changes. It changes nothing in your files or settings, never runs the code it looks at, and never shows the value of a key. The result is saved in `.git` on your computer. Claude reads the report, so its text becomes part of your conversation ([what leaves your computer](docs/data.md)).

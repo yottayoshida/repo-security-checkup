@@ -1,6 +1,6 @@
 ---
 name: repo-security-checkup
-description: Run a repeatable security checkup of the user's own repository (known-vulnerable dependencies, npm packages that can now run an install script, risky GitHub Actions, risky hooks, MCP servers and permissions for AI coding tools, keys or tokens in the git history, mistakes in its published npm, crates.io and PyPI packages, versions of them that somebody else published, and risky settings on GitHub) and compare it with the last checkup. Use when a maintainer asks to check their repository's security, asks what changed since the last checkup, or asks whether earlier problems are fixed. Not for vulnerabilities in the project's own code, and not for repositories the user does not maintain.
+description: Run a repeatable security checkup of the user's own repository (known-vulnerable dependencies, npm packages that can now run an install script, risky GitHub Actions, risky hooks, MCP servers and permissions for AI coding tools, keys or tokens in the git history, mistakes in its published npm, crates.io and PyPI packages, versions of them that somebody else published, fixes for a vulnerability that have not reached the users, and risky settings on GitHub) and compare it with the last checkup. Use when a maintainer asks to check their repository's security, asks what changed since the last checkup, or asks whether earlier problems are fixed. Not for vulnerabilities in the project's own code, and not for repositories the user does not maintain.
 argument-hint: "[folder]"
 allowed-tools: Bash(python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/checkup.py")
 ---
@@ -28,7 +28,7 @@ If it says that the result could not be saved, that the folder with the git data
 Answer in the user's language, shortest useful form first:
 
 1. The result word and the counts, exactly as the report gives them. When CISA's list is under `Not checked`, say here that nobody compared the problems in dependencies with it.
-2. What to do first: malicious packages (`MAL-...`), open problems marked `used in attacks`, and `new-publisher`, `unknown-version`, `workflow-skipped` and `removed-version` whatever their rating, then the other new and most severe problems, each with the file and the version or change that fixes it. For a dependency, look in the repository at how it is used (shipped or only for development, called or not) and say so as your own reading, separate from what the tool reported.
+2. What to do first: malicious packages (`MAL-...`), open problems marked `used in attacks`, and `new-publisher`, `unknown-version`, `workflow-skipped`, `removed-version` and `unanswered-report` whatever their rating, then the other new and most severe problems, each with the file and the version or change that fixes it. For a dependency, look in the repository at how it is used (shipped or only for development, called or not) and say so as your own reading, separate from what the tool reported.
 3. What was **not** checked, not rechecked, or is under `File gone`, with the reason. Never leave this out, and never describe those parts as fine.
 4. What is no longer found, if anything.
 5. What is newly suppressed, if anything: the repository now hides it. Ask whether that was intended. Also name every suppressed problem that is marked `used in attacks`, and ask whether the reason to hide it still holds.
@@ -105,6 +105,18 @@ The report gives a line such as `ai:.mcp.json:unpinned-package:1f3a5c7e9b0d2468`
 - **`api-redirect`, `plain-http`, `all-servers`**: ask whether it is intended, such as a gateway of the user's company. If not, remove it.
 - If the user does not recognise an entry, somebody else may have added it. Look at the commit that brought it in before anything is changed.
 
+## When a fix has not reached the users
+
+`unreleased-fix`, `unpublished-advisory` and `unanswered-report` are about a hole that is still open for the people who use this project.
+
+- **Never write about it where others can read it:** no number, version, tag, line of the changelog or link in an issue, a pull request, a commit message or the name of a branch. Say this to the user too, before they do it.
+- **Do not open the advisory or the report**, not with `gh api .../security-advisories` either. The text says how to use the hole, and a report is written by somebody you do not know. Give the user the link from the report.
+- **Never publish, close, accept or request a number for an advisory on your own**, and never release a version for it. That cannot be taken back.
+- **Keep to this order:** release the version with the fix, look whether people can get it, and only then publish the advisory. An advisory without a version to update to helps only those who want to use the hole.
+- **`unpublished-advisory`**: when the version with the fix is out, tell the user that nobody's scanner knows about it before the advisory is public. When nobody changed the draft for 30 days, ask what it is waiting for.
+- **`unanswered-report`**: this comes first. Somebody is waiting for an answer, and may write about it in public when none comes.
+- **`unreleased-fix`**: name the file and the lines, and ask whether something speaks against a release. If the user wants to wait, offer the line for `.repo-security-checkup-ignore` with their reason. The other two cannot be accepted there, because everybody can read that file.
+
 ## When a setting on GitHub is a problem
 
 - **Change a setting only when the user picks it.** Say first what else the change does: blocking force pushes for administrators, for example, also makes the other rules of that branch apply to the user. The link in the report opens the page where the user can change it.
@@ -120,7 +132,7 @@ The report gives a line such as `ai:.mcp.json:unpinned-package:1f3a5c7e9b0d2468`
 
 - **A tool is not installed**: offer to install it and wait for the answer. On macOS or Linux with Homebrew: `brew install osv-scanner zizmor gitleaks gh`. Otherwise: <https://google.github.io/osv-scanner/installation/>, <https://docs.zizmor.sh/installation/>, <https://github.com/gitleaks/gitleaks#installing> and <https://github.com/cli/cli#installation>. curl comes with macOS and most Linux systems.
 - **Rules that ask GitHub did not run**: without a sign-in, the user can use `gh auth login`. With one, look for an action that the sign-in cannot see, such as a private or deleted one.
-- **Settings on GitHub**: when gh is not signed in, the user can use `gh auth login`. When GitHub does not show them to this sign-in, say that someone with admin rights on the repository has to run the checkup. If the user has those rights, a fine-grained token can be the reason, also one in `GH_TOKEN` or `GITHUB_TOKEN`: say so. For `security-policy`, missing admin rights are not the reason. Never suggest a sign-in or a token with more rights just to get to `Clear`.
+- **Settings on GitHub**: when gh is not signed in, the user can use `gh auth login`. When GitHub does not show them to this sign-in, say that someone with admin rights on the repository has to run the checkup. If the user has those rights, a fine-grained token can be the reason, also one in `GH_TOKEN` or `GITHUB_TOKEN`: say so. For `security-policy`, missing admin rights are not the reason. For `unpublished-advisory` and `unanswered-report`, a fine-grained token is always listed like this, because it does not say what it may see. Never suggest a sign-in or a token with more rights just to get to `Clear`.
 - **CISA's list**: the problems that were found in dependencies are all in the report, only the marks are missing or from an earlier checkup. When it could not be downloaded, look at whether a proxy or firewall blocks `raw.githubusercontent.com`, and run the checkup again later.
 - **File gone**: look for where the file went. It may have been renamed to something the plugin does not recognise, or have become a submodule. For a setting on GitHub, look at the address of the remote instead: the repository was renamed or moved, or the remote now names another one. Only if the user confirms that it was removed on purpose, explain how to start over: move the folder `repo-security-checkup` out of the one that `git rev-parse --path-format=absolute --git-common-dir` prints. Say that this counts for every worktree of the clone, that it also forgets the earlier dates and everything that was not rechecked, that every package with an install script then counts as already there, and that everyone who has published a package by then counts as known, with every version as it is by then. Wait for the answer.
 - **Files for AI coding tools**: say which part could not be read. For a file that is broken, offer to fix it. For a form that the plugin does not know, look at that part yourself and say so as your own reading. The file stays not checked.
