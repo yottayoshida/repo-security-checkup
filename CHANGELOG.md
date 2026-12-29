@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - If you go back to 0.2.0 after a checkup that found an `unreleased-fix`, it stops with an error and changes nothing.
+- Guesses of `generic-api-key` start with the file that has the most lines with one, and the report says for each file how many lines that is. Files whose names are hidden come after them.
 
 ### Fixed
 

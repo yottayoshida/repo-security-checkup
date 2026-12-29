@@ -269,15 +269,28 @@ def _findings(unit, hits, shown, secret_names):
 
 # Never add named() here as the other checks have it: only guesses are summed up, and a folder of test data can hold thousands.
 def summed_up_as(finding):
-    return "" if finding.subject == GUESS else None
+    # Never sum up the ones with a hidden name: nothing else in the report would say that there are such files.
+    return "" if finding.subject == GUESS and finding.place != NAME_HIDDEN else None
 
 
 def same_row(finding):
     return finding.check, finding.subject, finding.place, finding.subject == GUESS or finding.detail
 
 
+def order(group):
+    # Never count the files with a hidden name as one file: together they could push the file with the most guesses out of sight.
+    return (group[0].place == NAME_HIDDEN, -len(_lines(group))) if group[0].subject == GUESS else ()
+
+
 def row(group):
-    return f"`{group[0].subject}`: {listed([f'`{finding.detail}`' for finding in group], PLACES_SHOWN)}"
+    lines = _lines(group)
+    count = f"{len(lines)} line{'s' if len(lines) > 1 else ''}: " if group[0].subject == GUESS else ""
+    return f"`{group[0].subject}`: {count}{listed(lines, PLACES_SHOWN)}"
+
+
+def _lines(group):
+    # Never count the findings themselves: two guesses that begin on one line and end on different ones are the same entry twice.
+    return list({finding.keys[0]: f"`{finding.detail}`" for finding in group}.values())
 
 
 def coverage(units):
