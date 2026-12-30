@@ -52,7 +52,7 @@ The first checkup downloads up to a few hundred megabytes of vulnerability lists
 
 For current counts, use `/repo-security-checkup --preview`. The [preview](docs/report.md#preview-current-counts) runs the usual checks and can contact the same services. It saves no result and leaves reminders unchanged.
 
-To see what changed at the last checkup, use `/repo-security-checkup --last`. The [saved summary](docs/report.md#read-the-last-summary) shows changes and gaps by check, what caused **Act now**, and the GitHub Actions setting at the time. The command reads the result locally and leaves the next comparison and reminders unchanged.
+To see what changed at the last checkup in this clone, type `/repo-security-checkup:last`. For another clone, use `/repo-security-checkup --last <folder>`. The [saved summary](docs/report.md#read-the-last-summary) shows changes and gaps by check, what caused **Act now**, and the GitHub Actions setting at the time. Reading it runs no checks and leaves the next comparison and reminders unchanged.
 
 ## What it checks
 

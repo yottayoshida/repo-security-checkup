@@ -12,7 +12,11 @@ The preview saves no result and leaves reminders unchanged. For individual findi
 
 ## Read the last summary
 
-Run `/repo-security-checkup --last` in Claude Code. You can add a folder after `--last`. From the plugin checkout, run `python3 -I scripts/checkup.py --last --repo <path>`.
+In Claude Code, type `/repo-security-checkup:last` to read the summary for this clone. This manual shortcut skips the instructions for a fresh checkup. If you add anything after `:last`, it shows how to use `/repo-security-checkup --last [folder]` and stops without reading a result.
+
+`/repo-security-checkup --last` still works in this clone. For another clone, add its folder, as in `/repo-security-checkup --last ../shop`.
+
+Both `:last` and `--last` in Claude Code read the saved result locally and send the summary to Claude. To read it without Claude, run `python3 -I scripts/checkup.py --last --repo <path>` from the plugin checkout in a terminal.
 
 The summary gives the saved time, repository, branch, commit, and result. A **Clear** result applies only to that earlier checkup. The remote, tools, and data sources may have changed since then.
 
@@ -26,7 +30,7 @@ For a GitHub repository, the summary says whether GitHub Actions was on or off a
 
 Older summaries still show their totals. If a save lacks the Actions setting or the counts by check for **No longer found**, `--last` cannot recover them. A gap in GitHub settings alone cannot tell you how the switch was set.
 
-The command reads the [saved result](data.md#what-is-saved) locally. It runs no checks and leaves the comparison and reminder date alone. Worktrees of one clone share the last successful save. If a checkup is still running, you see the previous save. If the clone has no summary yet, run a full checkup once. Older results still work as the basis for comparison.
+Reading the [saved result](data.md#what-is-saved) runs no checks and leaves the comparison and reminder date alone. Worktrees of one clone share the last successful save. If a checkup is still running, you see the previous save. If the clone has no summary yet, run a full checkup once. Older results still work as the basis for comparison.
 
 Use the normal command for a fresh report with individual findings. A full checkup updates the comparison. It cannot recreate an earlier report.
 

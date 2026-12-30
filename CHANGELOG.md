@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `/repo-security-checkup:last` reads the saved summary for the current clone in Claude Code without loading the instructions for a fresh checkup.
+
 ### Changed
 
 - `/repo-security-checkup --last` shows changes by check and counts the problems that caused **Act now** in each check. New summaries also show what the checkup knew about the GitHub Actions switch and which checks reported **No longer found**.
