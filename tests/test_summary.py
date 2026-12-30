@@ -5,14 +5,18 @@ import re
 import subprocess
 import unittest
 
-from helpers import TOOLS, CheckupTest
+from fake_github import ACTIONS, GH, GOOD, KEYS, NOT_FOUND, OFF, RUNNERS, WRITER, GitHubTest
+from helpers import SAFE_WORKFLOW, TOOLS, CheckupTest
+
+WORKFLOW = ".github/workflows/pathMarker.yml"
+TABLE = "email\ncellMarker@example.invalid\n"
 
 
 def server(package):
     return json.dumps({"example": {"command": f"npx {package}"}})
 
 
-class LastCheckup(CheckupTest):
+class SavedResult:
     def setUp(self):
         super().setUp()
         self.result = self.repo / ".git" / "repo-security-checkup" / "last.json"
@@ -26,6 +30,8 @@ class LastCheckup(CheckupTest):
         self.assertFalse(done.stdout if code else done.stderr)
         return done.stderr if code else done.stdout
 
+
+class LastCheckup(SavedResult, CheckupTest):
     def test_repeats_the_saved_comparison_even_when_the_open_count_did_not_change(self):
         self.publish({".mcp.json": server("one"), "other/.mcp.json": server("same")})
         self.assertIn("2 open (2 new", self.check().text)
@@ -44,6 +50,9 @@ class LastCheckup(CheckupTest):
         self.assertIn(full.text.splitlines()[2], last)
         self.assertIn("1 still open", last)
         self.assertIn("1 no longer found", last)
+        self.assertIn("Files for AI coding tools: 1 new · 1 still open · 1 no longer found", last)
+        self.assertNotIn("Repository switch", last)
+        self.assertNotIn("can refer to the same", last)
         self.assertNotIn(".mcp.json", last)
         self.assertEqual(self.last(), last)
         self.assertIn("2 open (0 new", self.check().text)
@@ -58,9 +67,17 @@ class LastCheckup(CheckupTest):
         self.assertIn(full.text.splitlines()[2], last)
         self.assertIn("2 open (0 new, 1 not rechecked, 1 file gone)", last)
         self.assertIn("1 not checked", last)
-        self.assertIn("Files for AI coding tools", last)
-        self.assertIn("1 newly suppressed", last)
+        self.assertIn("Files for AI coding tools: 1 not rechecked · 1 file gone · 1 newly suppressed · 1 not checked", last)
+        self.assertIn("Not checked and Not rechecked can refer to the same file or setting.", last)
         self.assertNotIn(".mcp.json", last)
+        for a, b in ((0, 1), (1, 2)):
+            saved = json.loads(full.saved)
+            kept = saved["findings"]
+            kept[a], kept[b] = kept[b], kept[a]
+            self.result.write_text(json.dumps(saved), "utf-8")
+            self.last(code=2)
+        self.result.write_text(full.saved, "utf-8")
+        self.assertEqual(self.last(), last)
 
     def test_from_a_linked_worktree_contacts_nothing_and_leaves_both_files_alone(self):
         self.publish({"README.md": "first"})
@@ -145,6 +162,95 @@ class LastCheckup(CheckupTest):
         self.assertIn("could not be read", self.last(code=2))
         self.result.write_text(saved, "utf-8")
         self.assertIn("**Incomplete**", self.last())
+
+
+class LastGitHubCheckup(SavedResult, GitHubTest):
+    def test_the_same_gap_count_can_mean_the_switch_was_on_or_unknown(self):
+        self.publish({WORKFLOW: SAFE_WORKFLOW})
+        on = json.loads(self.checkup({KEYS: NOT_FOUND}).saved)
+        first = self.last()
+        self.assertIn("Repository switch for GitHub Actions: on.", first)
+        self.answer({KEYS: GOOD[KEYS], ACTIONS: (200, {"enabled": "replyMarker"})})
+        asked = self.asked()
+        for _ in range(2):
+            self.assertEqual(self.last(PATH=self.toolbox(gh=GH.format(folder=self.github))), first)
+        self.assertEqual(self.asked(), asked)
+        unknown = json.loads(self.checkup().saved)
+        self.assertEqual(on["summary"], unknown["summary"])
+        last = self.last()
+        self.assertIn("Repository switch for GitHub Actions: unknown.", last)
+        self.assertIn("GitHub settings: 1 not checked", last)
+        self.assertNotIn("replyMarker", last)
+        self.assertEqual(unknown["breakdown"], {"gone": {}, "actions": "unknown"})
+        self.publish(remove=[WORKFLOW])
+        self.checkup()
+        self.assertIn("Repository switch for GitHub Actions: not checked (no workflow files).", self.last())
+
+    def test_remembers_which_check_no_longer_found_a_problem(self):
+        self.publish({"pathMarker.csv": TABLE})
+        self.checkup()
+        self.publish({"pathMarker.csv": "email\n"})
+        contacts = json.loads(self.checkup().saved)
+        last = self.last()
+        self.assertIn("Possible contact exports: 1 no longer found", last)
+        self.assertNotIn("GitHub settings:", last)
+        self.assertNotIn("pathMarker", last)
+        self.assertEqual(contacts["breakdown"]["gone"], {"contacts": 1})
+        self.checkup({KEYS: (200, [WRITER])})
+        settings = json.loads(self.checkup({KEYS: GOOD[KEYS]}).saved)
+        self.assertEqual(contacts["summary"], settings["summary"])
+        self.assertIn("GitHub settings: 1 no longer found", self.last())
+        self.assertNotIn("Possible contact exports:", self.last())
+        del settings["breakdown"]
+        self.result.write_text(json.dumps(settings), "utf-8")
+        older = self.last()
+        self.assertIn("1 no longer found", older)
+        self.assertIn("older summary", older)
+        self.assertNotIn("GitHub settings:", older)
+        self.assertNotIn("Repository switch", older)
+        self.assertIn("**Clear**", self.checkup().text)
+        self.assertIn("no workflow files", self.last())
+
+    def test_a_hidden_switch_does_not_supply_a_later_unreadable_answer(self):
+        self.publish({WORKFLOW: SAFE_WORKFLOW, ".repo-security-checkup-ignore": "actions-disabled\n"})
+        self.checkup({ACTIONS: OFF[ACTIONS]})
+        self.assertIn("GitHub settings: 1 newly suppressed", self.last())
+        self.assertIn("Repository switch for GitHub Actions: off.", self.last())
+        self.checkup({ACTIONS: NOT_FOUND})
+        last = self.last()
+        self.assertIn("GitHub settings: 1 already suppressed · 1 not checked", last)
+        self.assertIn("Repository switch for GitHub Actions: unknown.", last)
+
+    def test_only_confirmed_urgent_findings_explain_act_now(self):
+        self.publish({"removed/AGENTS.md": "\u202e", "AGENTS.md": "\u200b" * 8, "hidden/AGENTS.md": "\u200b" * 8})
+        first = self.checkup({RUNNERS: OFF[RUNNERS]})
+        ignore = re.search(r"`(ai:hidden/[^\s`]+)`", first.section("New")).group(1)
+        self.publish({"new/AGENTS.md": "\u200b" * 8, "pathMarker.csv": TABLE, ".repo-security-checkup-ignore": ignore}, remove=["removed/AGENTS.md"])
+        self.checkup({KEYS: (200, [WRITER])})
+        last = self.last()
+        self.assertIn("Files for AI coding tools: 1 new · 1 still open · 1 file gone · 1 newly suppressed", last)
+        self.assertIn("Possible contact exports: 1 new", last)
+        self.assertIn("GitHub settings: 1 new · 1 still open", last)
+        self.assertIn("Act now: Files for AI coding tools (2), GitHub settings (1)", last.splitlines())
+
+    def test_invalid_breakdowns_neither_supply_text_nor_replace_the_save(self):
+        self.checkup({KEYS: (200, [WRITER])})
+        full = self.checkup({KEYS: GOOD[KEYS]})
+        saved = json.loads(full.saved)
+        valid = saved["breakdown"]
+        bad_counts = ([], {}, {"invented": 1}, {"settings": True}, {"settings": 1.0}, {"settings": 2},
+                      {"settings": 1, "contacts": 0}, {"settings": 2, "contacts": -1})
+        for broken in (
+            None, [], {}, {"actions": "on"}, {"gone": {}}, {**valid, "extra": "invented"},
+            {**valid, "actions": "invented"}, {**valid, "actions": []}, *({**valid, "gone": value} for value in bad_counts),
+        ):
+            with self.subTest(broken=broken):
+                text = json.dumps({**saved, "breakdown": broken})
+                self.result.write_text(text, "utf-8")
+                self.assertNotIn("invented", self.last(code=2))
+                self.assertEqual(self.result.read_text("utf-8"), text)
+        self.result.write_text(full.saved, "utf-8")
+        self.assertIn("GitHub settings: 1 no longer found", self.last())
 
 
 if __name__ == "__main__":

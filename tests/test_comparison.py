@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
-from repo_checkup.model import Finding, Unit, compare, plain, verdict  # noqa: E402
+from repo_checkup.model import Comparison, Finding, Unit, compare, plain, verdict  # noqa: E402
 
 TODAY = "2026-02-01"
 
@@ -24,6 +24,14 @@ def finding(place="package-lock.json", ids=("GHSA-1",), severity="high", first_s
 
 
 class WhatHappenedToAnEarlierProblem(unittest.TestCase):
+    def test_the_saved_order_preserves_every_group_except_findings_no_longer_present(self):
+        result = Comparison(
+            new=[finding("new")], still_open=[finding("open")], gone=[finding("gone")],
+            not_rechecked=[finding("unchecked")], file_gone=[finding("missing")],
+            newly_suppressed=[finding("hidden")], suppressed=[finding("accepted")],
+        )
+        self.assertEqual([f.place for f in result.to_keep()], ["new", "open", "hidden", "accepted", "unchecked", "missing"])
+
     def test_gone_when_its_file_was_checked_and_does_not_show_it(self):
         result = compare([finding()], [unit("package-lock.json")], [], TODAY)
         self.assertEqual((len(result.gone), len(result.not_rechecked)), (1, 0))

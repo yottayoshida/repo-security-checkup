@@ -4,6 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `/repo-security-checkup --last` shows changes by check and counts the problems that caused **Act now** in each check. New summaries also show what the checkup knew about the GitHub Actions switch and which checks reported **No longer found**.
+
 ## [0.3.0] - 2026-12-29
 
 The plugin now also finds problems outside the code and the lockfiles: open issues that tell everybody about a hole, fixes that are in no release yet, old versions of Node.js and of container images, and more settings on GitHub. With `--preview` and `--last` you see the counts without saving a new result.

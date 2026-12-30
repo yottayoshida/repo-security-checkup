@@ -4,9 +4,9 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime
-from itertools import accumulate
+from itertools import accumulate, islice
 
-from .model import SEVERITIES, SOURCE, SetupError, listed, plain, result_for, verdict
+from .model import SEVERITIES, SOURCE, Comparison, SetupError, listed, plain, result_for, verdict
 
 NEVER_CHECKED = (
     "Vulnerabilities in your own code. Anthropic's Claude Security plugin looks for those (`/claude-security`).",
@@ -71,30 +71,49 @@ def _titles(checks):
     return {SOURCE: "Latest commit", **{check.CHECK: check.TITLE for check in checks}}
 
 
-def preview(source, checks, comparison, previous, summary, actions):
+def breakdown(comparison, actions):
+    return {"gone": dict(Counter(f.check for f in comparison.gone)), "actions": actions}
+
+
+def preview(source, checks, comparison, previous, summary, breakdown):
+    findings = comparison.to_keep()
     lines = [
         f"Preview of `{plain(source.repository)}` · `{plain(source.branch)}` at `{source.commit[:7]}`",
-        summary.headline(comparison.to_keep()),
+        summary.headline(findings),
         _baseline(previous),
     ]
+    lines += _change_lines(_titles(checks), findings, summary, **breakdown)
+    lines.append("Fresh checkup. Nothing was saved for comparison. Run without --preview to check again with full details.")
+    return "\n".join(lines)
+
+
+def _change_lines(titles, findings, summary, gone, actions):
+    kept = iter(findings)
+    groups = {
+        group: Counter(f.check for f in islice(kept, getattr(summary, group)))
+        for group in Comparison.SAVED_GROUPS
+    }
     changes = (
-        ("new", comparison.new), ("still open", comparison.still_open), ("no longer found", comparison.gone),
-        ("not rechecked", comparison.not_rechecked), ("file gone", comparison.file_gone),
-        ("newly suppressed", comparison.newly_suppressed), ("already suppressed", comparison.suppressed),
+        ("new", groups["new"]), ("still open", groups["still_open"]), ("no longer found", gone),
+        ("not rechecked", groups["not_rechecked"]), ("file gone", groups["file_gone"]),
+        ("newly suppressed", groups["newly_suppressed"]), ("already suppressed", groups["suppressed"]),
+        ("not checked", summary.not_checked),
     )
     counts = defaultdict(list)
-    for label, findings in changes:
-        for name, count in Counter(f.check for f in findings).items():
+    for label, group in changes:
+        for name, count in group.items():
             counts[name].append(f"{count} {label}")
-    for name, count in summary.not_checked.items():
-        counts[name].append(f"{count} not checked")
-    for name, title in _titles(checks).items():
+    lines = []
+    for name, title in titles.items():
         if name in counts:
             lines.append(f"{title}: " + " · ".join(counts[name]))
     if actions:
         lines.append(f"Repository switch for GitHub Actions: {actions}.")
-    lines.append("Fresh checkup. Nothing was saved for comparison. Run without --preview to check again with full details.")
-    return "\n".join(lines)
+    return lines
+
+
+def _valid_counts(counts, titles):
+    return isinstance(counts, dict) and all(name in titles and type(n) is int and n > 0 for name, n in counts.items())
 
 
 def last(record, checks):
@@ -110,18 +129,31 @@ def last(record, checks):
         counts = [value for name, value in vars(summary).items() if name not in ("verdict", "not_checked")]
         if not all(type(n) is int and n >= 0 for n in counts):
             raise ValueError
-        if not isinstance(gaps, dict) or not all(name in titles and type(n) is int and n > 0 for name, n in gaps.items()):
+        if not _valid_counts(gaps, titles):
             raise ValueError
+        if "breakdown" in record:
+            details = record["breakdown"]
+            if not isinstance(details, dict) or details.keys() != {"gone", "actions"}:
+                raise ValueError
+            if not _valid_counts(details["gone"], titles) or sum(details["gone"].values()) != summary.gone:
+                raise ValueError
+            if details["actions"] not in ("", "on", "off", "unknown", "not checked (no workflow files)"):
+                raise ValueError
         findings = record["findings"]
         checked = summary.new + summary.still_open
         hidden = summary.newly_suppressed + summary.suppressed
         if len(findings) != summary.open + hidden:
             raise ValueError
         hidden_positions = range(checked, checked + hidden)
-        if any(bool(f.suppressed) != (i in hidden_positions) for i, f in enumerate(findings)):
-            raise ValueError
+        file_gone_start = len(findings) - summary.file_gone
+        for i, f in enumerate(findings):
+            if f.check not in titles or f.suppressed is not (i in hidden_positions):
+                raise ValueError
+            if not f.suppressed and f.file_gone is not (i >= file_gone_start):
+                raise ValueError
         incomplete = bool(summary.not_rechecked or summary.file_gone or gaps)
-        if summary.verdict != result_for(findings[:checked], incomplete):
+        confirmed = findings[:checked]
+        if summary.verdict != result_for(confirmed, incomplete):
             raise ValueError
         if not all(isinstance(record[key], str) and record[key] for key in ("branch", "repository")):
             raise ValueError
@@ -136,8 +168,17 @@ def last(record, checks):
         summary.headline(findings),
         f"{summary.still_open} still open · {summary.gone} no longer found · {summary.newly_suppressed} newly suppressed",
     ]
-    if gaps:
-        lines.append("Not checked: " + ", ".join(f"{titles[name]} ({n})" for name, n in gaps.items()))
+    if summary.verdict == "Act now":
+        urgent = Counter(f.check for f in confirmed if result_for([f], False) == "Act now")
+        lines.append("Act now: " + ", ".join(f"{title} ({urgent[name]})" for name, title in titles.items() if name in urgent))
+    if "breakdown" in record:
+        lines += _change_lines(titles, findings, summary, **record["breakdown"])
+    else:
+        if gaps:
+            lines.append("Not checked: " + ", ".join(f"{titles[name]} ({n})" for name, n in gaps.items()))
+        lines.append("This older summary lacks change counts by check and the saved Actions switch.")
+    if gaps and summary.not_rechecked:
+        lines.append("Not checked and Not rechecked can refer to the same file or setting.")
     return "\n".join(lines)
 
 
