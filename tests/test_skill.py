@@ -9,6 +9,16 @@ INSTALLED = "/home/a/.claude/plugins/cache/repo-security-checkup/repo-security-c
 
 
 class TheSkill(unittest.TestCase):
+    def test_only_the_saved_summary_command_is_allowed_in_the_manual_shortcut(self):
+        _, head, body = (PLUGIN / "skills" / "last" / "SKILL.md").read_text("utf-8").split("---\n", 2)
+        command = 'python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/checkup.py" --last'
+        self.assertIn("name: last", head.splitlines())
+        self.assertIn("disable-model-invocation: true", head.splitlines())
+        self.assertEqual(head.split("allowed-tools:\n", 1)[1].splitlines(), [f"  - Bash({command})"])
+        self.assertEqual(re.findall(r"```bash\n(.*?)\n```", body, re.S), [command])
+        self.assertIn(f"```bash\n{command}\n```", (SKILL / "SKILL.md").read_text("utf-8"))
+        self.assertIn("/repo-security-checkup --last [folder]", body.split("```bash")[0])
+
     def test_only_a_full_checkup_needs_the_guide_for_skipped_checks(self):
         text = (SKILL / "SKILL.md").read_text("utf-8")
         short, full = text.split("## Read the open issues before a full checkup", 1)
