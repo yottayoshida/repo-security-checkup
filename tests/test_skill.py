@@ -9,6 +9,19 @@ INSTALLED = "/home/a/.claude/plugins/cache/repo-security-checkup/repo-security-c
 
 
 class TheSkill(unittest.TestCase):
+    def test_only_a_full_checkup_needs_the_guide_for_skipped_checks(self):
+        text = (SKILL / "SKILL.md").read_text("utf-8")
+        short, full = text.split("## Read the open issues before a full checkup", 1)
+        guide = "references/not-checked.md"
+        self.assertNotIn(guide, short)
+        rules = [line for line in full.splitlines() if f"]({guide})" in line]
+        self.assertEqual(len(rules), 1)
+        for status in ("Not checked", "Not rechecked", "File gone"):
+            self.assertIn(status, rules[0])
+        advice = "**A tool is not installed**"
+        self.assertNotIn(advice, text)
+        self.assertIn(advice, (SKILL / guide).read_text("utf-8"))
+
     def test_reads_every_guide_that_it_links_to_without_asking_the_user(self):
         _, head, text = (SKILL / "SKILL.md").read_text("utf-8").split("---\n", 2)
         allowed = [f"/{path}" for path in re.findall(r"^  - Read\(//(.+)\)$", head, re.M)]
