@@ -145,7 +145,7 @@ class TheSavedResult(CheckupTest):
         self.git("worktree", "add", "-q", str(self.box / "other"), "-b", "other")
         for folder in (self.repo, self.box / "other", apart):
             self.check(repo=folder)
-            for document in ("docs/data.md", "skills/repo-security-checkup/SKILL.md"):
+            for document in ("docs/data.md", "skills/repo-security-checkup/references/not-checked.md"):
                 with self.subTest(document, folder=folder.name):
                     found = self.follow((CHECKUP.parent.parent / document).read_text("utf-8"), folder, "git rev-parse")
                     self.assertTrue(Path(found, "repo-security-checkup", "last.json").is_file(), found)

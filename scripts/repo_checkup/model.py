@@ -123,6 +123,8 @@ class Finding:
 
 @dataclass
 class Comparison:
+    SAVED_GROUPS = ("new", "still_open", "newly_suppressed", "suppressed", "not_rechecked", "file_gone")
+
     new: list = field(default_factory=list)
     still_open: list = field(default_factory=list)
     newly_suppressed: list = field(default_factory=list)
@@ -136,7 +138,7 @@ class Comparison:
         return self.new + self.still_open
 
     def to_keep(self):
-        return self.open + self.newly_suppressed + self.suppressed + self.not_rechecked + self.file_gone
+        return [finding for group in self.SAVED_GROUPS for finding in getattr(self, group)]
 
 
 def compare(previous, units, findings, today):

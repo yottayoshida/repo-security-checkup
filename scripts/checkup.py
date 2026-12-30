@@ -64,15 +64,16 @@ def _look_and_compare(source, preview):
     comparison = compare(before, units, findings, now.date().isoformat())
     units += exploited.mark(comparison, before, now.date())
     summary = report.summarize(comparison, units)
+    breakdown = report.breakdown(comparison, settings.actions_status(units, findings))
     if preview:
-        print(report.preview(source, REPORTED, comparison, previous, summary, settings.actions_status(units, findings)))
+        print(report.preview(source, REPORTED, comparison, previous, summary, breakdown))
         return 0
     versions = {check.TOOL: tools.version(check.TOOL) for check in CHECKS if check.TOOL}
     print(report.render(source, REPORTED, units, comparison, previous, versions, summary), end="")
     record = {
         "at": now.isoformat(timespec="seconds"), "repository": source.repository,
         "branch": source.branch, "commit": source.commit, "tools": versions, "scripts": scripts, "publishers": known_publishers,
-        "summary": vars(summary),
+        "summary": vars(summary), "breakdown": breakdown,
     }
     try:
         store.save(source.common_dir, record, comparison.to_keep())

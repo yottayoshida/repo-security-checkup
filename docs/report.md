@@ -14,9 +14,19 @@ The preview saves no result and leaves reminders unchanged. For individual findi
 
 Run `/repo-security-checkup --last` in Claude Code. You can add a folder after `--last`. From the plugin checkout, run `python3 -I scripts/checkup.py --last --repo <path>`.
 
-The summary gives the saved time, repository, branch, commit, and result. It shows the change counts and groups the gaps by check. A **Clear** result applies only to that earlier checkup. The remote, tools, and data sources may have changed since then.
+The summary gives the saved time, repository, branch, commit, and result. A **Clear** result applies only to that earlier checkup. The remote, tools, and data sources may have changed since then.
 
-Reading the summary leaves the comparison and reminder date alone. Worktrees of one clone share the last successful save. If a checkup is still running, you see the previous save. If the clone has no summary yet, run a full checkup once. Older results still work as the basis for comparison.
+For each check, you can see how many problems were new, still open, no longer found, or suppressed. The summary also counts newly suppressed problems and earlier problems under **File gone** or **Not rechecked**.
+
+**Not checked** counts gaps in coverage. One unreadable file can account for one gap and several earlier problems under **Not rechecked**. Keep those counts separate.
+
+If the result was **Act now**, the summary shows how many problems triggered it in each check. Only problems confirmed under **New** or **Still open** count toward **Act now**.
+
+For a GitHub repository, the summary says whether GitHub Actions was on or off at the time. Unknown means the checkup could not verify the switch. If the checked branch had no workflow files, the summary says so. It omits the switch where it does not apply. The switch says nothing about whether jobs passed.
+
+Older summaries still show their totals. If a save lacks the Actions setting or the counts by check for **No longer found**, `--last` cannot recover them. A gap in GitHub settings alone cannot tell you how the switch was set.
+
+The command reads the [saved result](data.md#what-is-saved) locally. It runs no checks and leaves the comparison and reminder date alone. Worktrees of one clone share the last successful save. If a checkup is still running, you see the previous save. If the clone has no summary yet, run a full checkup once. Older results still work as the basis for comparison.
 
 Use the normal command for a fresh report with individual findings. A full checkup updates the comparison. It cannot recreate an earlier report.
 

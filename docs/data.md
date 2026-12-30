@@ -23,7 +23,9 @@ A [preview](report.md#preview-current-counts) can contact the same services as a
 
 `--preview` takes the same lock as a full checkup and reads the last saved result if one exists. It saves no result and leaves the reminder list and dates unchanged. The tools can still update their own caches.
 
-Each successful save includes the totals for each kind of change and the number of gaps per check for [the last summary](report.md#read-the-last-summary). The summary adds no file contents or file names. Reading it uses only local Git metadata and the saved result. If you ask Claude to read it, the summary enters your conversation.
+For [the last summary](report.md#read-the-last-summary), a full checkup saves change totals and the number of gaps per check. New saves also record **No longer found** counts by check and the status of the repository's GitHub Actions switch. The plugin can count the other changes and the problems that caused **Act now** from the findings it already keeps.
+
+The summary omits individual findings, file names, file contents, and raw API replies. `--last` reads only local Git metadata and the saved result. If you ask Claude to read it, the summary enters your conversation.
 
 The last result is saved in the folder `repo-security-checkup`, inside the one where git keeps the data of the clone, and only you can read it. Mostly that is `.git/repo-security-checkup/`. In a linked worktree, a submodule or a clone that keeps its data in another folder, `.git` is a file. There, this command prints the folder to look in:
 
