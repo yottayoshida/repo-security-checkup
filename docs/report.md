@@ -24,7 +24,9 @@ For each check, you can see how many problems were new, still open, no longer fo
 
 **Not checked** counts gaps in coverage. One unreadable file can account for one gap and several earlier problems under **Not rechecked**. Keep those counts separate.
 
-If the result was **Act now**, the summary shows how many problems triggered it in each check. Only problems confirmed under **New** or **Still open** count toward **Act now**.
+The **Act now** line counts only confirmed problems that triggered that result. If the saved checkup had both **New** and **Still open** problems, each affected check shows both counts. Otherwise, each shows a single count.
+
+For example, `Act now: GitHub settings (0 new, 1 still open)` means one problem from the previous checkup required action at the saved checkup. **New** means the problem was absent from the previous checkup. The counts cannot tell you when an existing problem became urgent.
 
 For a GitHub repository, the summary says whether GitHub Actions was on or off at the time. Unknown means the checkup could not verify the switch. If the checked branch had no workflow files, the summary says so. It omits the switch where it does not apply. The switch says nothing about whether jobs passed.
 

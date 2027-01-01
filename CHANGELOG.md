@@ -10,7 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `/repo-security-checkup --last` shows changes by check and counts the problems that caused **Act now** in each check. New summaries also show what the checkup knew about the GitHub Actions switch and which checks reported **No longer found**.
+- `/repo-security-checkup --last` shows changes by check. When a report has both **New** and **Still open** problems, the **Act now** line counts urgent problems in each group by check. New summaries also show what the checkup knew about the GitHub Actions switch and which checks reported **No longer found**.
+- Both `--last` and `/repo-security-checkup:last` skip loading the checks when they read a saved summary.
 - The skill loads advice on skipped checks only when a full report needs it.
 
 ## [0.3.0] - 2026-12-29

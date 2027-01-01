@@ -127,6 +127,22 @@ def _valid_counts(counts):
     return isinstance(counts, dict) and all(name in TITLES and type(n) is int and n > 0 for name, n in counts.items())
 
 
+def _act_now(confirmed, summary):
+    def urgent(group):
+        return Counter(f.check for f in group if result_for([f], False) == "Act now")
+
+    kept = iter(confirmed)
+    new = urgent(islice(kept, summary.new))
+    still_open = urgent(kept)
+    checks = []
+    for name, title in TITLES.items():
+        total = new[name] + still_open[name]
+        if total:
+            counts = f"{new[name]} new, {still_open[name]} still open" if summary.new and summary.still_open else total
+            checks.append(f"{title} ({counts})")
+    return "Act now: " + ", ".join(checks)
+
+
 def last(record):
     advice = "Run a checkup without --last to save a summary."
     if record is None:
@@ -179,14 +195,13 @@ def last(record):
         f"{summary.still_open} still open · {summary.gone} no longer found · {summary.newly_suppressed} newly suppressed",
     ]
     if summary.verdict == "Act now":
-        urgent = Counter(f.check for f in confirmed if result_for([f], False) == "Act now")
-        lines.append("Act now: " + ", ".join(f"{title} ({urgent[name]})" for name, title in TITLES.items() if name in urgent))
+        lines.append(_act_now(confirmed, summary))
     if "breakdown" in record:
         lines += _change_lines(findings, summary, **record["breakdown"])
     else:
         if gaps:
             lines.append("Not checked: " + ", ".join(f"{TITLES[name]} ({n})" for name, n in gaps.items()))
-        lines.append("This older summary lacks change counts by check and the saved Actions switch.")
+        lines.append("This older summary lacks the full breakdown of changes by check and the saved Actions switch.")
     if gaps and summary.not_rechecked:
         lines.append("Not checked and Not rechecked can refer to the same file or setting.")
     return "\n".join(lines)
