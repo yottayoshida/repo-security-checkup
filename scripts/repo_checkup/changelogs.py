@@ -8,7 +8,6 @@ from .model import Finding, Unit, digest, listed, plain
 from .source import NO_ANSWER, own_files
 
 CHECK = "changelogs"
-TITLE = "Changelogs"
 TOOL = ""
 OWN_RULES = True
 RULE = "unreleased-fix"

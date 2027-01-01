@@ -13,7 +13,6 @@ from .model import UNNAMED, Finding, Unit, Unusable, digest, plain
 from .source import NO_ANSWER, PARTIAL, SHALLOW, refs_missing
 
 CHECK = "published"
-TITLE = "Published packages"
 TOOL = "curl"
 OWN_RULES = True
 COUNTED, LEFT_OUT = "packages", "Left out"

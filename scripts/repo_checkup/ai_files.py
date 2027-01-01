@@ -12,7 +12,6 @@ from .model import Finding, Unit, Unusable, digest, place_of, read_json
 from .source import SUBMODULE, SYMLINK
 
 CHECK = "ai-files"
-TITLE = "Files for AI coding tools"
 TOOL = ""
 OWN_RULES = True
 

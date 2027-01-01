@@ -11,7 +11,6 @@ from .model import UNNAMED, Finding, Unit, plain, read_json
 from .source import FILE_MODES, NO_ANSWER as NO_TAGS, github_name
 
 CHECK = "settings"
-TITLE = "GitHub settings"
 TOOL = "gh"
 ELSEWHERE = ("", "gitlab.com", "bitbucket.org", "codeberg.org")
 
