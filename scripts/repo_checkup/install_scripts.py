@@ -12,7 +12,6 @@ from .manifests import LONGEST_NAME, NAMES
 from .model import Finding, Unit, digest, listed, place_of, plain, read_json
 
 CHECK = "install-scripts"
-TITLE = "Install scripts"
 TOOL = ""
 OWN_RULES = True
 FILES = ("package-lock.json", "npm-shrinkwrap.json")

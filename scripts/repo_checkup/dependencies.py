@@ -12,7 +12,6 @@ from .batch import ask_together
 from .model import SEVERITIES, UNNAMED, Finding, Unit, own_rating, plain, python_name, read_json
 
 CHECK = "dependencies"
-TITLE = "Dependencies"
 TOOL = "osv-scanner"
 
 LOCKFILES = {

@@ -11,7 +11,6 @@ from .model import PLACES_SHOWN, UNNAMED, Finding, Unit, digest, listed, plain
 from .source import NO_ANSWER, PARTIAL, SHALLOW, refs_missing
 
 CHECK = "secrets"
-TITLE = "Secrets in the git history"
 HISTORY = "git history"
 SETTINGS = ".gitleaks.toml"
 IGNORE_LIST = ".gitleaksignore"

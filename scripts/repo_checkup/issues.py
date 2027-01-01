@@ -13,7 +13,6 @@ from .model import Finding, Unit, Unusable, digest, read_json
 from .source import github_name
 
 CHECK = "issues"
-TITLE = "Open issues"
 TOOL = ""
 OWN_RULES = True
 NOTHING_TO_CHECK = settings.NOTHING_TO_CHECK

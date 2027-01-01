@@ -8,6 +8,21 @@ from itertools import accumulate, islice
 
 from .model import SEVERITIES, SOURCE, Comparison, SetupError, listed, plain, result_for, verdict
 
+TITLES = {
+    SOURCE: "Latest commit",
+    "dependencies": "Dependencies",
+    "exploited": "Used in attacks",
+    "install-scripts": "Install scripts",
+    "runtimes": "Versions outside lockfiles",
+    "workflows": "GitHub Actions",
+    "ai-files": "Files for AI coding tools",
+    "contacts": "Possible contact exports",
+    "secrets": "Secrets in the git history",
+    "published": "Published packages",
+    "changelogs": "Changelogs",
+    "issues": "Open issues",
+    "settings": "GitHub settings",
+}
 NEVER_CHECKED = (
     "Vulnerabilities in your own code. Anthropic's Claude Security plugin looks for those (`/claude-security`).",
     "What the install scripts of your dependencies do, and which packages have one outside the lockfiles of npm, such as those of pnpm, Yarn, Bun, Cargo and Python.",
@@ -67,27 +82,23 @@ def summarize(comparison, units):
     )
 
 
-def _titles(checks):
-    return {SOURCE: "Latest commit", **{check.CHECK: check.TITLE for check in checks}}
-
-
 def breakdown(comparison, actions):
     return {"gone": dict(Counter(f.check for f in comparison.gone)), "actions": actions}
 
 
-def preview(source, checks, comparison, previous, summary, breakdown):
+def preview(source, comparison, previous, summary, breakdown):
     findings = comparison.to_keep()
     lines = [
         f"Preview of `{plain(source.repository)}` · `{plain(source.branch)}` at `{source.commit[:7]}`",
         summary.headline(findings),
         _baseline(previous),
     ]
-    lines += _change_lines(_titles(checks), findings, summary, **breakdown)
+    lines += _change_lines(findings, summary, **breakdown)
     lines.append("Fresh checkup. Nothing was saved for comparison. Run without --preview to check again with full details.")
     return "\n".join(lines)
 
 
-def _change_lines(titles, findings, summary, gone, actions):
+def _change_lines(findings, summary, gone, actions):
     kept = iter(findings)
     groups = {
         group: Counter(f.check for f in islice(kept, getattr(summary, group)))
@@ -104,7 +115,7 @@ def _change_lines(titles, findings, summary, gone, actions):
         for name, count in group.items():
             counts[name].append(f"{count} {label}")
     lines = []
-    for name, title in titles.items():
+    for name, title in TITLES.items():
         if name in counts:
             lines.append(f"{title}: " + " · ".join(counts[name]))
     if actions:
@@ -112,30 +123,45 @@ def _change_lines(titles, findings, summary, gone, actions):
     return lines
 
 
-def _valid_counts(counts, titles):
-    return isinstance(counts, dict) and all(name in titles and type(n) is int and n > 0 for name, n in counts.items())
+def _valid_counts(counts):
+    return isinstance(counts, dict) and all(name in TITLES and type(n) is int and n > 0 for name, n in counts.items())
 
 
-def last(record, checks):
+def _act_now(confirmed, summary):
+    def urgent(group):
+        return Counter(f.check for f in group if result_for([f], False) == "Act now")
+
+    kept = iter(confirmed)
+    new = urgent(islice(kept, summary.new))
+    still_open = urgent(kept)
+    checks = []
+    for name, title in TITLES.items():
+        total = new[name] + still_open[name]
+        if total:
+            counts = f"{new[name]} new, {still_open[name]} still open" if summary.new and summary.still_open else total
+            checks.append(f"{title} ({counts})")
+    return "Act now: " + ", ".join(checks)
+
+
+def last(record):
     advice = "Run a checkup without --last to save a summary."
     if record is None:
         raise SetupError(f"There is no saved checkup for this clone. {advice}")
     if "summary" not in record:
         raise SetupError(f"The last result has no saved summary. {advice}")
-    titles = _titles(checks)
     try:
         summary = Summary(**record["summary"])
         gaps = summary.not_checked
         counts = [value for name, value in vars(summary).items() if name not in ("verdict", "not_checked")]
         if not all(type(n) is int and n >= 0 for n in counts):
             raise ValueError
-        if not _valid_counts(gaps, titles):
+        if not _valid_counts(gaps):
             raise ValueError
         if "breakdown" in record:
             details = record["breakdown"]
             if not isinstance(details, dict) or details.keys() != {"gone", "actions"}:
                 raise ValueError
-            if not _valid_counts(details["gone"], titles) or sum(details["gone"].values()) != summary.gone:
+            if not _valid_counts(details["gone"]) or sum(details["gone"].values()) != summary.gone:
                 raise ValueError
             if details["actions"] not in ("", "on", "off", "unknown", "not checked (no workflow files)"):
                 raise ValueError
@@ -147,7 +173,7 @@ def last(record, checks):
         hidden_positions = range(checked, checked + hidden)
         file_gone_start = len(findings) - summary.file_gone
         for i, f in enumerate(findings):
-            if f.check not in titles or f.suppressed is not (i in hidden_positions):
+            if f.check not in TITLES or f.suppressed is not (i in hidden_positions):
                 raise ValueError
             if not f.suppressed and f.file_gone is not (i >= file_gone_start):
                 raise ValueError
@@ -169,14 +195,13 @@ def last(record, checks):
         f"{summary.still_open} still open · {summary.gone} no longer found · {summary.newly_suppressed} newly suppressed",
     ]
     if summary.verdict == "Act now":
-        urgent = Counter(f.check for f in confirmed if result_for([f], False) == "Act now")
-        lines.append("Act now: " + ", ".join(f"{title} ({urgent[name]})" for name, title in titles.items() if name in urgent))
+        lines.append(_act_now(confirmed, summary))
     if "breakdown" in record:
-        lines += _change_lines(titles, findings, summary, **record["breakdown"])
+        lines += _change_lines(findings, summary, **record["breakdown"])
     else:
         if gaps:
-            lines.append("Not checked: " + ", ".join(f"{titles[name]} ({n})" for name, n in gaps.items()))
-        lines.append("This older summary lacks change counts by check and the saved Actions switch.")
+            lines.append("Not checked: " + ", ".join(f"{TITLES[name]} ({n})" for name, n in gaps.items()))
+        lines.append("This older summary lacks the full breakdown of changes by check and the saved Actions switch.")
     if gaps and summary.not_rechecked:
         lines.append("Not checked and Not rechecked can refer to the same file or setting.")
     return "\n".join(lines)
@@ -291,15 +316,16 @@ def _version_note(gone, checks, previous, versions):
 
 
 def _coverage(check, units, versions):
+    title = TITLES[check.CHECK]
     mine = [unit for unit in units if unit.check == check.CHECK]
     if not mine:
-        return f"- {check.TITLE}: nothing to check{getattr(check, 'NOTHING_TO_CHECK', '')}"
+        return f"- {title}: nothing to check{getattr(check, 'NOTHING_TO_CHECK', '')}"
     if hasattr(check, "coverage"):
         words = check.coverage(mine)
     else:
         words = _counted(check, mine) if hasattr(check, "COUNTED") else _files(mine)
     tool = f" ({check.TOOL} {versions[check.TOOL] or 'not installed'})" if check.TOOL else ""
-    return f"- {check.TITLE}{tool}: {words}"
+    return f"- {title}{tool}: {words}"
 
 
 def _files(units):

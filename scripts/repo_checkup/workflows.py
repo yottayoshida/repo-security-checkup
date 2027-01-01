@@ -10,7 +10,6 @@ from .batch import ask_together
 from .model import Finding, Unit, own_rating, plain
 
 CHECK = "workflows"
-TITLE = "GitHub Actions"
 TOOL = "zizmor"
 
 FILES = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$|(^|/)action\.ya?ml$|^\.github/dependabot\.ya?ml$")

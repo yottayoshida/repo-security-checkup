@@ -32,6 +32,80 @@ class SavedResult:
 
 
 class LastCheckup(SavedResult, CheckupTest):
+    def test_act_now_distinguishes_new_from_still_open_even_when_totals_match(self):
+        high = {
+            "check": "settings", "unit": "pathMarker", "part": "", "severity": "high",
+            "subject": "subjectMarker", "label": "labelMarker", "place": "", "keys": ["keyMarker"],
+        }
+        medium = {**high, "severity": "medium"}
+        marked = {**high, "check": "dependencies", "severity": "low", "exploited": ["listMarker"]}
+        saved = {
+            "format": 3, "at": "2026-01-01T00:00:00+00:00", "repository": "owner/project",
+            "branch": "main", "commit": "a" * 40, "tools": {},
+            "summary": {
+                "verdict": "Act now", "new": 2, "still_open": 1, "not_rechecked": 1,
+                "file_gone": 1, "gone": 0, "newly_suppressed": 0, "suppressed": 1, "not_checked": {},
+            },
+            "breakdown": {"gone": {}, "actions": ""},
+        }
+        self.result.parent.mkdir()
+
+        def read(first, last):
+            saved["findings"] = [first, marked, last, {**high, "suppressed": True}, high, {**high, "file_gone": True}]
+            text = json.dumps(saved)
+            self.result.write_text(text, "utf-8")
+            output = self.last()
+            self.assertEqual(self.result.read_text("utf-8"), text)
+            self.assertFalse(self.reminders.exists())
+            self.assertNotIn("Marker", output)
+            return output
+
+        first = read(high, medium)
+        prefix = "Act now: Dependencies (1 new, 0 still open), GitHub settings"
+        self.assertIn(f"{prefix} (1 new, 0 still open)", first.splitlines())
+        self.assertIn(f"{prefix} (0 new, 1 still open)", read(medium, high).splitlines())
+        self.assertEqual(read(high, medium), first)
+        del saved["breakdown"]
+        older = read(high, medium)
+        self.assertIn(f"{prefix} (1 new, 0 still open)", older.splitlines())
+        self.assertIn("older summary", older)
+        for new in (0, 3):
+            saved["summary"].update(new=new, still_open=3 - new)
+            self.assertIn("Act now: Dependencies (1), GitHub settings (1)", read(high, medium).splitlines())
+
+    def test_lists_every_saved_check_in_report_order(self):
+        saved = {
+            "format": 3, "at": "2026-01-01T00:00:00+00:00", "repository": "owner/project",
+            "branch": "main", "commit": "a" * 40, "tools": {}, "findings": [],
+            "summary": {
+                "verdict": "Incomplete", "new": 0, "still_open": 0, "not_rechecked": 0,
+                "file_gone": 0, "gone": 0, "newly_suppressed": 0, "suppressed": 0,
+                "not_checked": {
+                    "ai-files": 7, "changelogs": 4, "contacts": 6, "dependencies": 8, "exploited": 5,
+                    "install-scripts": 10, "issues": 9, "published": 3, "runtimes": 13, "secrets": 11,
+                    "settings": 12, "source": 1, "workflows": 2,
+                },
+            },
+            "breakdown": {"gone": {}, "actions": ""},
+        }
+        self.result.parent.mkdir()
+        self.result.write_text(json.dumps(saved), "utf-8")
+        self.assertEqual([line for line in self.last().splitlines() if line.endswith(" not checked")], [
+            "Latest commit: 1 not checked",
+            "Dependencies: 8 not checked",
+            "Used in attacks: 5 not checked",
+            "Install scripts: 10 not checked",
+            "Versions outside lockfiles: 13 not checked",
+            "GitHub Actions: 2 not checked",
+            "Files for AI coding tools: 7 not checked",
+            "Possible contact exports: 6 not checked",
+            "Secrets in the git history: 11 not checked",
+            "Published packages: 3 not checked",
+            "Changelogs: 4 not checked",
+            "Open issues: 9 not checked",
+            "GitHub settings: 12 not checked",
+        ])
+
     def test_repeats_the_saved_comparison_even_when_the_open_count_did_not_change(self):
         self.publish({".mcp.json": server("one"), "other/.mcp.json": server("same")})
         self.assertIn("2 open (2 new", self.check().text)
@@ -231,7 +305,10 @@ class LastGitHubCheckup(SavedResult, GitHubTest):
         self.assertIn("Files for AI coding tools: 1 new · 1 still open · 1 file gone · 1 newly suppressed", last)
         self.assertIn("Possible contact exports: 1 new", last)
         self.assertIn("GitHub settings: 1 new · 1 still open", last)
-        self.assertIn("Act now: Files for AI coding tools (2), GitHub settings (1)", last.splitlines())
+        self.assertIn(
+            "Act now: Files for AI coding tools (1 new, 1 still open), GitHub settings (0 new, 1 still open)",
+            last.splitlines(),
+        )
 
     def test_invalid_breakdowns_neither_supply_text_nor_replace_the_save(self):
         self.checkup({KEYS: (200, [WRITER])})

@@ -10,12 +10,15 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from repo_checkup import ai_files, changelogs, contacts, dependencies, exploited, history, install_scripts, issues, published, report, runtimes, settings, store, tools, workflows  # noqa: E402
+from repo_checkup import report, store, tools  # noqa: E402
 from repo_checkup.model import SetupError, compare, place_of  # noqa: E402
 from repo_checkup.source import Source, locate  # noqa: E402
 
-REPORTED = (dependencies, exploited, install_scripts, runtimes, workflows, ai_files, contacts, history, published, changelogs, issues, settings)
-CHECKS = tuple(check for check in REPORTED if check is not exploited)
+
+def reported_checks():
+    from repo_checkup import ai_files, changelogs, contacts, dependencies, exploited, history, install_scripts, issues, published, runtimes, settings, workflows
+
+    return dependencies, exploited, install_scripts, runtimes, workflows, ai_files, contacts, history, published, changelogs, issues, settings
 
 
 def main():
@@ -29,7 +32,7 @@ def main():
     try:
         if options.last:
             _, common_dir = locate(options.repo)
-            print(report.last(store.load(common_dir), REPORTED))
+            print(report.last(store.load(common_dir)))
             return 0
         return checkup(options.repo, preview=options.preview)
     except SetupError as error:
@@ -48,12 +51,16 @@ def checkup(repo_path, *, preview=False):
 
 
 def _look_and_compare(source, preview):
+    from repo_checkup import exploited, install_scripts, published, settings
+
+    reported = reported_checks()
+    checks = tuple(check for check in reported if check is not exploited)
     previous = store.load(source.common_dir)
     now = datetime.now(timezone.utc)
     before = previous["findings"] if previous else []
     known_publishers = dict(previous.get("publishers", {})) if previous else {}
     units, findings = list(source.units), []
-    for check in CHECKS:
+    for check in checks:
         with tempfile.TemporaryDirectory(prefix="repo-checkup-") as folder:
             earlier = [finding for finding in before if finding.check == check.CHECK]
             more = (known_publishers,) if check is published else ()
@@ -66,10 +73,10 @@ def _look_and_compare(source, preview):
     summary = report.summarize(comparison, units)
     breakdown = report.breakdown(comparison, settings.actions_status(units, findings))
     if preview:
-        print(report.preview(source, REPORTED, comparison, previous, summary, breakdown))
+        print(report.preview(source, comparison, previous, summary, breakdown))
         return 0
-    versions = {check.TOOL: tools.version(check.TOOL) for check in CHECKS if check.TOOL}
-    print(report.render(source, REPORTED, units, comparison, previous, versions, summary), end="")
+    versions = {check.TOOL: tools.version(check.TOOL) for check in checks if check.TOOL}
+    print(report.render(source, reported, units, comparison, previous, versions, summary), end="")
     record = {
         "at": now.isoformat(timespec="seconds"), "repository": source.repository,
         "branch": source.branch, "commit": source.commit, "tools": versions, "scripts": scripts, "publishers": known_publishers,

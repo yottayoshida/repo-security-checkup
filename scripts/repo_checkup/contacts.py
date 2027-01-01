@@ -11,7 +11,6 @@ from .ignore_list import IGNORE_LIST
 from .model import Finding, Unit
 
 CHECK = "contacts"
-TITLE = "Possible contact exports"
 TOOL = None
 OWN_RULES = True
 MAX_FILES = 200

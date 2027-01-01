@@ -12,7 +12,6 @@ from .model import Finding, Unit, Unusable, listed, plain, read_json
 from .source import is_folder, own_files
 
 CHECK = "runtimes"
-TITLE = "Versions outside lockfiles"
 TOOL = ""
 OWN_RULES = True
 
